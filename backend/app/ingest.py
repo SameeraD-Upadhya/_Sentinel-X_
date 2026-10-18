@@ -342,4 +342,10 @@ def process_lab_request(
             },
         )
 
+    # Verification on subsequent blocked request per SPEC §6 step 3 & §10
+    if action == "blocked":
+        from app.response import verify_containment_action
+        verify_containment_action(source_ip, fingerprint)
+
     return action, fingerprint, detail
+

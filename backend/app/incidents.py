@@ -1,24 +1,40 @@
-# Minimal incident and alert correlation helper for Phase 1 per SPEC §5 and §9
+# Incident correlation, lifecycle, and consolidated logs per SPEC §5, §8, §9
 import secrets
 from datetime import timedelta
+from typing import Any
+
 from pymongo.errors import DuplicateKeyError
 
 from app.clock import now
 from app.config import settings
 from app.database import get_db
+from app.risk import evaluate_risk, get_risk_level
 from app.rules import Finding
+
+SEVERITY_ORDER = {"low": 0, "medium": 1, "high": 2, "critical": 3}
+
+
+def count_prior_incidents(source_ip: str, current_incident_id: str | None = None) -> int:
+    """Count earlier closed or resolved incidents from the same source IP."""
+    db = get_db()
+    query: dict = {
+        "source_ip": source_ip,
+        "status": {"$in": ["resolved", "closed"]},
+    }
+    if current_incident_id:
+        query["incident_id"] = {"$ne": current_incident_id}
+    return db.incidents.count_documents(query)
 
 
 def get_or_create_open_incident(source_ip: str, run_id: str | None = None) -> dict:
     """Find an active open/investigating/contained incident within CORRELATION_WINDOW_MINUTES,
 
-    or create a new minimal incident.
+    or create a new incident with full initialisation.
     """
     db = get_db()
     current_time = now()
     window_start = current_time - timedelta(minutes=settings.CORRELATION_WINDOW_MINUTES)
 
-    # Search for an existing active incident for this source_ip
     incident = db.incidents.find_one({
         "source_ip": source_ip,
         "status": {"$in": ["open", "investigating", "contained"]},
@@ -26,15 +42,20 @@ def get_or_create_open_incident(source_ip: str, run_id: str | None = None) -> di
     })
 
     if incident:
-        update_fields: dict = {"$set": {"last_seen": current_time}, "$inc": {"occurrence_total": 1}}
+        update_fields: dict = {
+            "$set": {"last_seen": current_time},
+            "$inc": {"occurrence_total": 1},
+        }
         if run_id:
             update_fields["$addToSet"] = {"run_ids": run_id}
         db.incidents.update_one({"_id": incident["_id"]}, update_fields)
         incident["last_seen"] = current_time
         return incident
 
-    # Create new minimal incident
+    # Count prior incidents for history factor
+    prior_count = count_prior_incidents(source_ip)
     incident_id = f"INC-{secrets.token_hex(4).upper()}"
+
     new_doc = {
         "incident_id": incident_id,
         "source_ip": source_ip,
@@ -54,10 +75,168 @@ def get_or_create_open_incident(source_ip: str, run_id: str | None = None) -> di
         "response_state": "none",
     }
     db.incidents.insert_one(new_doc)
+
+    # Initialise consolidated incident log per SPEC §9
+    init_incident_log(incident_id, current_time)
     return new_doc
 
 
-SEVERITY_ORDER = {"low": 0, "medium": 1, "high": 2, "critical": 3}
+def init_incident_log(incident_id: str, current_time) -> None:
+    """Initialise unique incident_logs document."""
+    db = get_db()
+    log_doc = {
+        "incident_id": incident_id,
+        "summary": "Incident created",
+        "totals": {
+            "observed": 1,
+            "groups": 0,
+            "samples": 0,
+            "alerts": 0,
+            "rejected": 0,
+        },
+        "first_seen": current_time,
+        "last_seen": current_time,
+        "risk_history": [{"ts": current_time, "score": 0, "level": "low"}],
+        "transitions": [{"ts": current_time, "type": "status_change", "actor": "system", "detail": "Incident opened"}],
+        "truncated": False,
+    }
+    try:
+        db.incident_logs.update_one(
+            {"incident_id": incident_id},
+            {"$setOnInsert": log_doc},
+            upsert=True,
+        )
+    except DuplicateKeyError:
+        pass
+
+
+def compute_incident_totals(incident_id: str, source_ip: str) -> dict[str, int]:
+    """Calculate the five separate totals per SPEC §9."""
+    db = get_db()
+    # 1. Observed total from incident
+    inc = db.incidents.find_one({"incident_id": incident_id})
+    observed_total = inc.get("occurrence_total", 0) if inc else 0
+
+    # 2. Event groups and 3. Samples
+    event_groups = list(db.events.find({"incident_id": incident_id}))
+    groups_count = len(event_groups)
+    samples_count = sum(len(ev.get("samples", [])) for ev in event_groups)
+
+    # 4. Alerts
+    alerts_count = db.alerts.count_documents({"incident_id": incident_id})
+
+    # 5. Rejected requests from runs associated with this incident
+    rejected_count = 0
+    run_ids = inc.get("run_ids", []) if inc else []
+    if run_ids:
+        runs = list(db.lab_runs.find({"run_id": {"$in": run_ids}}))
+        for r in runs:
+            rejected_count += r.get("observed", {}).get("rejected", 0)
+
+    return {
+        "observed": observed_total,
+        "groups": groups_count,
+        "samples": samples_count,
+        "alerts": alerts_count,
+        "rejected": rejected_count,
+    }
+
+
+def refresh_incident_state(incident_id: str) -> dict:
+    """Recompute risk, update incident document, and refresh consolidated log."""
+    db = get_db()
+    current_time = now()
+    inc = db.incidents.find_one({"incident_id": incident_id})
+    if not inc:
+        return {}
+
+    source_ip = inc["source_ip"]
+    categories = inc.get("categories", [])
+    highest_sev = inc.get("severity", "low")
+
+    # Find max repetition across alerts
+    alerts = list(db.alerts.find({"incident_id": incident_id}))
+    max_count = 0
+    threshold = 5
+    for a in alerts:
+        cnt = a.get("occurrence_count", 0)
+        if cnt > max_count:
+            max_count = cnt
+            rid = a.get("rule_id")
+            if rid == "DET-AUTH":
+                threshold = settings.DET_AUTH_THRESHOLD
+            elif rid == "DET-RATE":
+                threshold = settings.DET_RATE_THRESHOLD
+            elif rid == "DET-API":
+                threshold = settings.DET_API_CALLS
+            else:
+                threshold = 5
+
+    prior_count = count_prior_incidents(source_ip, incident_id)
+
+    # Check threat intel
+    intel_match = False
+    indicators = db.threat_indicators.find_one({
+        "$or": [
+            {"type": "ip", "value": source_ip},
+        ]
+    })
+    if indicators:
+        intel_match = True
+
+    raw_risk, factors = evaluate_risk(
+        categories=categories,
+        highest_severity=highest_sev,
+        max_repetition=(max_count, threshold) if max_count > 0 else None,
+        earlier_incidents_count=prior_count,
+        asset_criticality="medium",
+        threat_intel_match=intel_match,
+    )
+    risk_lvl = get_risk_level(raw_risk)
+
+    # Update incident doc
+    db.incidents.update_one(
+        {"incident_id": incident_id},
+        {
+            "$set": {
+                "risk_score": raw_risk,
+                "risk_factors": factors,
+                "last_seen": current_time,
+            }
+        },
+    )
+
+    # Refresh consolidated incident_logs doc
+    totals = compute_incident_totals(incident_id, source_ip)
+    risk_entry = {"ts": current_time, "score": raw_risk, "level": risk_lvl}
+
+    log = db.incident_logs.find_one({"incident_id": incident_id})
+    truncated = False
+    risk_hist = (log.get("risk_history", []) if log else []) + [risk_entry]
+    if len(risk_hist) > settings.MAX_INCIDENT_LOG_ENTRIES:
+        risk_hist = risk_hist[-settings.MAX_INCIDENT_LOG_ENTRIES:]
+        truncated = True
+
+    db.incident_logs.update_one(
+        {"incident_id": incident_id},
+        {
+            "$set": {
+                "totals": totals,
+                "last_seen": current_time,
+                "risk_history": risk_hist,
+                "truncated": truncated,
+                "summary": f"Incident {incident_id} active with {len(categories)} categories, risk {raw_risk} ({risk_lvl})",
+            }
+        },
+        upsert=True,
+    )
+
+    # Automatic response action proposal if high/critical
+    if raw_risk >= 50 and inc.get("response_state") == "none":
+        from app.response import propose_containment_action
+        propose_containment_action(incident_id, source_ip, raw_risk)
+
+    return db.incidents.find_one({"incident_id": incident_id})
 
 
 def record_finding(
@@ -75,7 +254,6 @@ def record_finding(
     incident_id = incident["incident_id"]
     source_ip = incident["source_ip"]
 
-    # Upsert alert: unique (incident_id, rule_id)
     alert_filter = {"incident_id": incident_id, "rule_id": finding.rule_id}
     try:
         db.alerts.update_one(
@@ -99,7 +277,6 @@ def record_finding(
             upsert=True,
         )
     except DuplicateKeyError:
-        # Retry once on race condition per SPEC §5
         db.alerts.update_one(
             alert_filter,
             {
@@ -112,25 +289,79 @@ def record_finding(
             },
         )
 
-    # Trim evidence_event_ids to <= 20
     db.alerts.update_one(
         alert_filter,
         {"$push": {"evidence_event_ids": {"$slice": -20}}},
     )
 
-    # Update incident with category, rule_id, and severity promotion
-    incident_updates: dict = {
-        "$addToSet": {
-            "categories": finding.category,
-            "rule_ids": finding.rule_id,
+    # Promote incident severity if finding is higher
+    current_sev = incident.get("severity", "low")
+    new_sev = finding.severity if SEVERITY_ORDER.get(finding.severity, 0) > SEVERITY_ORDER.get(current_sev, 0) else current_sev
+
+    db.incidents.update_one(
+        {"incident_id": incident_id},
+        {
+            "$addToSet": {
+                "categories": finding.category,
+                "rule_ids": finding.rule_id,
+            },
+            "$set": {
+                "severity": new_sev,
+                "last_seen": current_time,
+            },
         },
-        "$set": {"last_seen": current_time},
+    )
+
+    # Recompute risk and refresh consolidated incident log
+    refresh_incident_state(incident_id)
+    return db.alerts.find_one(alert_filter)
+
+
+def update_incident_status(
+    incident_id: str,
+    new_status: str,
+    actor: str = "system",
+    detail: str = "",
+) -> dict:
+    """Transition incident status, record transition in incident_logs, and audit."""
+    db = get_db()
+    current_time = now()
+    inc = db.incidents.find_one({"incident_id": incident_id})
+    if not inc:
+        return {}
+
+    old_status = inc.get("status", "open")
+    if old_status == new_status:
+        return inc
+
+    db.incidents.update_one(
+        {"incident_id": incident_id},
+        {"$set": {"status": new_status, "last_seen": current_time}},
+    )
+
+    transition = {
+        "ts": current_time,
+        "type": "status_change",
+        "actor": actor,
+        "detail": detail or f"Status changed from {old_status} to {new_status}",
     }
 
-    # Elevate severity if finding is more severe
-    current_sev = incident.get("severity", "low")
-    if SEVERITY_ORDER.get(finding.severity, 0) > SEVERITY_ORDER.get(current_sev, 0):
-        incident_updates["$set"]["severity"] = finding.severity
+    log = db.incident_logs.find_one({"incident_id": incident_id})
+    trans_list = (log.get("transitions", []) if log else []) + [transition]
+    truncated = False
+    if len(trans_list) > settings.MAX_INCIDENT_LOG_ENTRIES:
+        trans_list = trans_list[-settings.MAX_INCIDENT_LOG_ENTRIES:]
+        truncated = True
 
-    db.incidents.update_one({"incident_id": incident_id}, incident_updates)
-    return db.alerts.find_one(alert_filter)
+    db.incident_logs.update_one(
+        {"incident_id": incident_id},
+        {
+            "$set": {
+                "transitions": trans_list,
+                "last_seen": current_time,
+                "truncated": truncated,
+            }
+        },
+    )
+
+    return db.incidents.find_one({"incident_id": incident_id})

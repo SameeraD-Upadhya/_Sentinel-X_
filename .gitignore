@@ -1,0 +1,13 @@
+.env
+__pycache__/
+*.pyc
+backend/venv/
+backend/.venv/
+node_modules/
+defense-center/dist/
+redlab/dist/
+
+# Prompt packs (source material, not project code)
+SENTINEL-X_MASTER_AND_PHASE_PROMPTS.md
+SENTINEL-X_MASTER_AND_PHASE_PROMPTS_v2.md
+SENTINEL-X_v2_antigravity_pack/

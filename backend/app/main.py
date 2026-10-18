@@ -100,15 +100,20 @@ class OriginGuardMiddleware(BaseHTTPMiddleware):
     """
 
     async def dispatch(self, request: Request, call_next):
-        # /api/health is public per SPEC §13
-        if request.url.path.startswith("/api") and request.url.path != "/api/health":
+        # /api/health and /api/legal/* are public per SPEC §13
+        if request.url.path.startswith("/api") and not (
+            request.url.path == "/api/health" or request.url.path.startswith("/api/legal/")
+        ):
             origin = request.headers.get("origin")
             if origin:
                 host = request.headers.get("host", "")
                 scheme = "https" if settings.HTTPS else "http"
                 own_origin = f"{scheme}://{host}"
-                vite_dev = f"{scheme}://localhost:5173"
-                if origin not in (own_origin, vite_dev):
+                vite_dev_origins = {
+                    f"{scheme}://localhost:5173",
+                    f"{scheme}://127.0.0.1:5173",
+                }
+                if origin != own_origin and origin not in vite_dev_origins:
                     return Response(
                         content='{"error":"origin_rejected"}',
                         status_code=403,
@@ -154,8 +159,29 @@ app.add_middleware(
 )
 
 # Register routers
+from app.api.alerts import router as alerts_router
+from app.api.auth import router as auth_router
+from app.api.dashboard import router as dashboard_router
+from app.api.events import router as events_router
+from app.api.incidents import router as incidents_router
+from app.api.network import router as network_router
+from app.api.records import router as records_router
+from app.api.response import router as response_router
+from app.labctl import router as labctl_router
+from app.realtime import router as realtime_router
+
 app.include_router(lab_router)
 app.include_router(runs_router)
+app.include_router(auth_router)
+app.include_router(dashboard_router)
+app.include_router(events_router)
+app.include_router(network_router)
+app.include_router(alerts_router)
+app.include_router(incidents_router)
+app.include_router(response_router)
+app.include_router(records_router)
+app.include_router(labctl_router)
+app.include_router(realtime_router)
 
 
 # --- Health endpoint (public) ---
@@ -168,6 +194,7 @@ def health():
         "mongo": "ok" if mongo_ok else "down",
         "time": now().isoformat(),
     }
+
 
 
 # --- Serve built Defense Center if dist exists (production mode per SPEC §3) ---

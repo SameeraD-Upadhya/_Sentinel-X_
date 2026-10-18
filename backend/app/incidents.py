@@ -313,7 +313,21 @@ def record_finding(
     )
 
     # Recompute risk and refresh consolidated incident log
-    refresh_incident_state(incident_id)
+    updated_inc = refresh_incident_state(incident_id)
+    alert_doc = db.alerts.find_one(alert_filter, {"_id": 0})
+
+    # Publish SSE events per SPEC §6 step 8
+    try:
+        from app.realtime import hub
+        if alert_doc:
+            hub.publish("alert", alert_doc)
+        if updated_inc:
+            clean_inc = {k: v for k, v in updated_inc.items() if k != "_id"}
+            hub.publish("incident", clean_inc)
+            hub.publish("risk", {"incident_id": incident_id, "score": clean_inc.get("risk_score"), "factors": clean_inc.get("risk_factors")})
+    except Exception:
+        pass
+
     return db.alerts.find_one(alert_filter)
 
 

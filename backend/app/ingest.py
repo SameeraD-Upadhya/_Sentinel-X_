@@ -347,5 +347,24 @@ def process_lab_request(
         from app.response import verify_containment_action
         verify_containment_action(source_ip, fingerprint)
 
+    try:
+        from app.realtime import hub
+        hub.publish("event", {
+            "fingerprint": fingerprint,
+            "source_ip": source_ip,
+            "endpoint": normalised,
+            "method": method,
+            "event_type": primary_event_type,
+            "action": action,
+            "status_code": status_code,
+            "severity": "high" if findings else "low",
+            "rule_ids": [f.rule_id for f in findings],
+            "incident_id": incident_id,
+            "time": current_time.isoformat(),
+        })
+    except Exception:
+        pass
+
     return action, fingerprint, detail
+
 

@@ -9,7 +9,35 @@ $ErrorActionPreference = "Stop"
 $root = Resolve-Path (Join-Path $PSScriptRoot "..")
 Set-Location $root
 
-# 1. Resolve LAN IP
+# 0. Check MongoDB Service
+$mongoConn = Test-NetConnection -ComputerName 127.0.0.1 -Port 27017 -WarningAction SilentlyContinue
+if (-not $mongoConn.TcpTestSucceeded) {
+    Write-Host "[*] MongoDB port 27017 not responding. Attempting to start MongoDB service..." -ForegroundColor Yellow
+    Start-Service MongoDB -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 2
+    $mongoConn = Test-NetConnection -ComputerName 127.0.0.1 -Port 27017 -WarningAction SilentlyContinue
+    if (-not $mongoConn.TcpTestSucceeded) {
+        Write-Host "[!] Warning: MongoDB is not running on 127.0.0.1:27017. Please ensure MongoDB is started." -ForegroundColor Red
+    } else {
+        Write-Host "[+] MongoDB service started successfully." -ForegroundColor Green
+    }
+} else {
+    Write-Host "[+] Local MongoDB active on port 27017" -ForegroundColor Green
+}
+
+# 1. Clear any dangling listeners on ports 8000 and 9000
+foreach ($port in @(8000, 9000)) {
+    $existing = Get-NetTCPConnection -LocalPort $port -ErrorAction SilentlyContinue
+    if ($existing) {
+        foreach ($p in $existing) {
+            if ($p.OwningProcess -gt 0) {
+                Stop-Process -Id $p.OwningProcess -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
+}
+
+# 2. Resolve LAN IP
 if ($env:LAN_IP) {
     $lanIp = $env:LAN_IP
 } else {
@@ -35,15 +63,22 @@ Write-Host "==========================================================" -Foregro
 Write-Host "Detected LAN IP: $lanIp"
 Write-Host "Allowed REDLAB Origins: $env:REDLAB_ALLOWED_ORIGINS"
 Write-Host ""
-Write-Host "URLs:" -ForegroundColor Green
-Write-Host "  Defense Center (Local):  http://127.0.0.1:8000"
-Write-Host "  Defense Center (Dev):    http://localhost:5173"
-Write-Host "  REDLAB Simulator:        http://127.0.0.1:9000"
-Write-Host "  REDLAB Mobile/LAN:       http://$($lanIp):9000"
-Write-Host "  FastAPI Health/Docs:     http://127.0.0.1:8000/api/health"
+Write-Host "Access Endpoints:" -ForegroundColor Green
+Write-Host "  -> Defense Center Console:  http://127.0.0.1:8000"
+Write-Host "  -> REDLAB Attack Simulator:  http://127.0.0.1:9000"
+Write-Host "  -> Mobile Phone Access:      http://$($lanIp):9000"
+Write-Host "  -> API Health / Docs:        http://127.0.0.1:8000/api/health"
 Write-Host "==========================================================" -ForegroundColor Cyan
 
-# 2. Build frontends if dist folders missing
+# 3. Ensure Python environment & dependencies
+$python = "$root\backend\venv\Scripts\python.exe"
+if (-not (Test-Path $python)) {
+    Write-Host "[*] Creating Python virtual environment..."
+    python -m venv "$root\backend\venv"
+    & "$root\backend\venv\Scripts\pip.exe" install -r "$root\backend\requirements.txt"
+}
+
+# 4. Build frontends if dist folders missing
 if (-not (Test-Path "$root\defense-center\dist")) {
     Write-Host "Building Defense Center frontend..."
     Push-Location "$root\defense-center"
@@ -58,17 +93,10 @@ if (-not (Test-Path "$root\redlab\dist")) {
     Pop-Location
 }
 
-# 3. Start Backend API (FastAPI via Uvicorn, port 8000, no proxy headers per SPEC §3)
-Write-Host "Starting API on port 8000..."
-$python = "$root\backend\venv\Scripts\python.exe"
-if (-not (Test-Path $python)) {
-    $python = "python"
-}
-
-# Launch REDLAB Server on 9000 in background
+# 5. Start REDLAB Server on 9000 in background
 $redlabJob = Start-Process -FilePath $python -ArgumentList "$root\backend\redlab_server.py" -PassThru -NoNewWindow
 
-# Launch Uvicorn API on 8000
+# 6. Launch Uvicorn API on 8000 (serves Defense Center + Decoys + API)
 try {
     & $python -m uvicorn app.main:app --app-dir "$root\backend" --host 0.0.0.0 --port 8000 --no-proxy-headers
 } finally {

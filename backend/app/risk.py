@@ -58,6 +58,12 @@ def compute_effective_risk(
     if status not in ("open", "investigating"):
         return raw_score
 
+    if isinstance(last_seen, str):
+        try:
+            last_seen = datetime.fromisoformat(last_seen.replace("Z", "+00:00"))
+        except ValueError:
+            return raw_score
+
     current_time = as_of or now()
     idle_seconds = max(0.0, (current_time - last_seen).total_seconds())
     idle_minutes = idle_seconds / 60.0

@@ -1,0 +1,220 @@
+// DataTable per SPEC §14 item 5: sticky header, sortable, pagination, density toggle, keyboard focus
+import React, { useState, useMemo } from "react";
+import { ChevronUp, ChevronDown, ChevronLeft, ChevronRight, SlidersHorizontal } from "lucide-react";
+import { EmptyState } from "./EmptyState";
+
+export function DataTable({
+  columns = [],
+  data = [],
+  keyField = "id",
+  onRowClick = null,
+  emptyMessage = "No records found.",
+  emptyActionLabel,
+  onEmptyAction,
+  initialSortField = null,
+  initialSortAsc = true,
+  pageSize = 15,
+  serverPagination = false,
+  totalRecords = null,
+  currentPage = 1,
+  onPageChange = null,
+  className = "",
+}) {
+  const [sortField, setSortField] = useState(initialSortField);
+  const [sortAsc, setSortAsc] = useState(initialSortAsc);
+  const [localPage, setLocalPage] = useState(1);
+  const [density, setDensity] = useState("comfortable"); // "compact" | "comfortable"
+
+  const handleSort = (field) => {
+    if (!field) return;
+    if (sortField === field) {
+      setSortAsc(!sortAsc);
+    } else {
+      setSortField(field);
+      setSortAsc(true);
+    }
+  };
+
+  // Client-side sorting and pagination if not server-side
+  const processedData = useMemo(() => {
+    if (serverPagination) return data;
+
+    let res = [...data];
+    if (sortField) {
+      res.sort((a, b) => {
+        const valA = a[sortField];
+        const valB = b[sortField];
+        if (valA === valB) return 0;
+        if (valA === null || valA === undefined) return 1;
+        if (valB === null || valB === undefined) return -1;
+        if (typeof valA === "number" && typeof valB === "number") {
+          return sortAsc ? valA - valB : valB - valA;
+        }
+        return sortAsc
+          ? String(valA).localeCompare(String(valB))
+          : String(valB).localeCompare(String(valA));
+      });
+    }
+    return res;
+  }, [data, sortField, sortAsc, serverPagination]);
+
+  const activePage = serverPagination ? currentPage : localPage;
+  const total = serverPagination ? (totalRecords ?? data.length) : processedData.length;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+
+  const pageData = useMemo(() => {
+    if (serverPagination) return data;
+    const start = (localPage - 1) * pageSize;
+    return processedData.slice(start, start + pageSize);
+  }, [processedData, localPage, pageSize, serverPagination, data]);
+
+  const handlePageSelect = (newPage) => {
+    if (newPage < 1 || newPage > totalPages) return;
+    if (serverPagination) {
+      if (onPageChange) onPageChange(newPage);
+    } else {
+      setLocalPage(newPage);
+    }
+  };
+
+  const pyClass = density === "compact" ? "py-1.5" : "py-3";
+
+  return (
+    <div className={`w-full flex flex-col bg-surface border border-border rounded overflow-hidden ${className}`}>
+      {/* Controls Bar */}
+      <div className="flex items-center justify-between px-4 py-2 border-b border-border bg-raised/50 text-xs text-muted">
+        <div>
+          Showing <span className="font-mono text-text">{Math.min(total, (activePage - 1) * pageSize + 1)}</span> to{" "}
+          <span className="font-mono text-text">{Math.min(total, activePage * pageSize)}</span> of{" "}
+          <span className="font-mono text-text">{total}</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setDensity(density === "compact" ? "comfortable" : "compact")}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded hover:bg-border text-muted hover:text-text transition-colors"
+            title="Toggle table row density"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            <span className="capitalize">{density}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Table Container */}
+      <div className="overflow-x-auto w-full">
+        <table className="w-full text-left border-collapse text-xs">
+          <thead className="sticky top-0 bg-raised border-b border-border text-muted font-medium z-10">
+            <tr>
+              {columns.map((col) => {
+                const canSort = col.sortable !== false && col.field;
+                const isSorted = sortField === col.field;
+
+                return (
+                  <th
+                    key={col.field || col.header}
+                    scope="col"
+                    className={`px-4 py-2.5 font-medium select-none ${col.className || ""} ${
+                      canSort ? "cursor-pointer hover:text-text" : ""
+                    }`}
+                    onClick={() => canSort && handleSort(col.field)}
+                  >
+                    <div className="inline-flex items-center gap-1">
+                      <span>{col.header}</span>
+                      {canSort && isSorted && (
+                        sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-accent" /> : <ChevronDown className="w-3.5 h-3.5 text-accent" />
+                      )}
+                    </div>
+                  </th>
+                );
+              })}
+            </tr>
+          </thead>
+
+          <tbody className="divide-y divide-border/60">
+            {pageData.length === 0 ? (
+              <tr>
+                <td colSpan={columns.length} className="p-8">
+                  <EmptyState
+                    title="No records"
+                    message={emptyMessage}
+                    actionLabel={emptyActionLabel}
+                    onAction={onEmptyAction}
+                  />
+                </td>
+              </tr>
+            ) : (
+              pageData.map((row, idx) => {
+                const rowKey = row[keyField] ?? idx;
+                const isClickable = !!onRowClick;
+
+                return (
+                  <tr
+                    key={rowKey}
+                    tabIndex={isClickable ? 0 : undefined}
+                    onClick={() => isClickable && onRowClick(row)}
+                    onKeyDown={(e) => {
+                      if (isClickable && (e.key === "Enter" || e.key === " ")) {
+                        e.preventDefault();
+                        onRowClick(row);
+                      }
+                    }}
+                    className={`transition-colors ${
+                      isClickable
+                        ? "cursor-pointer hover:bg-raised/70 focus:bg-raised focus:outline-none focus:ring-1 focus:ring-inset focus:ring-accent"
+                        : "hover:bg-raised/30"
+                    }`}
+                  >
+                    {columns.map((col) => {
+                      const value = row[col.field];
+                      return (
+                        <td
+                          key={col.field || col.header}
+                          className={`px-4 ${pyClass} ${col.cellClassName || ""}`}
+                        >
+                          {col.render ? col.render(value, row) : (value ?? "—")}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Pagination Footer */}
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between px-4 py-2 border-t border-border bg-raised/30 text-xs">
+          <div className="text-muted">
+            Page <span className="font-mono text-text">{activePage}</span> of{" "}
+            <span className="font-mono text-text">{totalPages}</span>
+          </div>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              disabled={activePage <= 1}
+              onClick={() => handlePageSelect(activePage - 1)}
+              className="p-1 rounded text-muted hover:text-text hover:bg-border disabled:opacity-30 disabled:pointer-events-none transition-colors"
+              title="Previous page"
+              aria-label="Previous page"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              disabled={activePage >= totalPages}
+              onClick={() => handlePageSelect(activePage + 1)}
+              className="p-1 rounded text-muted hover:text-text hover:bg-border disabled:opacity-30 disabled:pointer-events-none transition-colors"
+              title="Next page"
+              aria-label="Next page"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

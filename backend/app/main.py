@@ -169,6 +169,9 @@ from app.api.records import router as records_router
 from app.api.response import router as response_router
 from app.labctl import router as labctl_router
 from app.realtime import router as realtime_router
+from app.intel import router as intel_router
+from app.graph import router as graph_router
+from app.analyst import router as analyst_router
 
 app.include_router(lab_router)
 app.include_router(runs_router)
@@ -182,6 +185,9 @@ app.include_router(response_router)
 app.include_router(records_router)
 app.include_router(labctl_router)
 app.include_router(realtime_router)
+app.include_router(intel_router)
+app.include_router(graph_router)
+app.include_router(analyst_router)
 
 
 # --- Health endpoint (public) ---

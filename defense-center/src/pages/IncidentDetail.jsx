@@ -1,0 +1,417 @@
+// Incident Detail Page per SPEC §14: Header, risk factor table, 5 totals, alerts, evidence, notes, printable report
+import React, { useState, useEffect } from "react";
+import { useParams, Link } from "react-router-dom";
+import {
+  ArrowLeft,
+  Printer,
+  ShieldAlert,
+  Layers,
+  Clock,
+  MessageSquare,
+  ShieldCheck,
+  AlertTriangle,
+  Send,
+  FileText,
+} from "lucide-react";
+import { api } from "../lib/api";
+import { SeverityChip } from "../components/common/SeverityChip";
+import { IpCell } from "../components/common/IpCell";
+import { TimeCell } from "../components/common/TimeCell";
+import { TableSkeleton, CardSkeleton } from "../components/common/Skeleton";
+import { ErrorState } from "../components/common/ErrorState";
+
+export function IncidentDetail() {
+  const { id } = useParams();
+  const [incident, setIncident] = useState(null);
+  const [logDoc, setLogDoc] = useState(null);
+  const [evidence, setEvidence] = useState([]);
+  const [alerts, setAlerts] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  // Notes state
+  const [newNote, setNewNote] = useState("");
+  const [submittingNote, setSubmittingNote] = useState(false);
+
+  // Status transition state
+  const [statusUpdating, setStatusUpdating] = useState(false);
+
+  const loadAll = async () => {
+    try {
+      setLoading(true);
+      setError(null);
+
+      const [incRes, logRes, evRes, alRes] = await Promise.all([
+        api.getIncident(id),
+        api.getIncidentLog(id).catch(() => null),
+        api.getIncidentEvents(id, "limit=25"),
+        api.getAlerts(`incident_id=${id}`),
+      ]);
+
+      setIncident(incRes);
+      setLogDoc(logRes);
+      setEvidence(evRes.events || []);
+      setAlerts(alRes.alerts || []);
+    } catch (err) {
+      setError(err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadAll();
+  }, [id]);
+
+  const handleStatusChange = async (newStatus) => {
+    try {
+      setStatusUpdating(true);
+      const updated = await api.updateIncident(id, {
+        status: newStatus,
+        detail: `Status changed to ${newStatus} by analyst`,
+      });
+      setIncident((prev) => ({ ...prev, ...updated }));
+      // Reload log doc to capture transition
+      const updatedLog = await api.getIncidentLog(id).catch(() => null);
+      if (updatedLog) setLogDoc(updatedLog);
+    } catch (err) {
+      alert(`Failed to update status: ${err.message}`);
+    } finally {
+      setStatusUpdating(false);
+    }
+  };
+
+  const handleAddNote = async (e) => {
+    e.preventDefault();
+    if (!newNote.trim()) return;
+
+    try {
+      setSubmittingNote(true);
+      const res = await api.addIncidentNote(id, newNote.trim());
+      setIncident((prev) => ({
+        ...prev,
+        notes: [...(prev.notes || []), res.note],
+      }));
+      setNewNote("");
+    } catch (err) {
+      alert(`Failed to add note: ${err.message}`);
+    } finally {
+      setSubmittingNote(false);
+    }
+  };
+
+  if (loading && !incident) {
+    return (
+      <div className="space-y-6">
+        <div className="h-6 w-32 bg-raised rounded" />
+        <CardSkeleton />
+        <TableSkeleton rows={4} cols={4} />
+      </div>
+    );
+  }
+
+  if (error && !incident) {
+    return <ErrorState title="Failed to load incident detail" error={error} onRetry={loadAll} />;
+  }
+
+  const totals = logDoc?.totals || {};
+  const riskFactors = incident?.risk_factors || [];
+  const transitions = logDoc?.transitions || [];
+  const notes = incident?.notes || [];
+
+  return (
+    <div className="space-y-6">
+      {/* Top Back Link & Actions */}
+      <div className="flex items-center justify-between">
+        <Link
+          to="/incidents"
+          className="inline-flex items-center gap-1.5 text-xs text-muted hover:text-text transition-colors"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>Back to Incidents</span>
+        </Link>
+
+        <a
+          href={`/api/incidents/${id}/report?format=md`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-text bg-raised hover:bg-border border border-border rounded transition-colors"
+        >
+          <Printer className="w-3.5 h-3.5 text-accent" />
+          <span>Export Printable Report</span>
+        </a>
+      </div>
+
+      {/* Header Card */}
+      <div className="bg-surface border border-border rounded p-6">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-border">
+          <div className="flex items-center gap-3">
+            <h1 className="text-lg font-bold font-mono text-accent">{incident.incident_id}</h1>
+            <SeverityChip severity={incident.severity} />
+            <div className="flex items-center gap-1.5 text-xs text-muted">
+              <span>Source:</span>
+              <IpCell ip={incident.source_ip} />
+            </div>
+          </div>
+
+          {/* Status Control */}
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-muted font-medium">Status:</span>
+            <select
+              value={incident.status}
+              disabled={statusUpdating}
+              onChange={(e) => handleStatusChange(e.target.value)}
+              className="px-3 py-1.5 text-xs font-mono font-semibold uppercase bg-bg border border-border rounded text-text focus:outline-none focus:ring-1 focus:ring-accent"
+            >
+              <option value="open">Open</option>
+              <option value="investigating">Investigating</option>
+              <option value="contained">Contained</option>
+              <option value="resolved">Resolved</option>
+              <option value="closed">Closed</option>
+            </select>
+          </div>
+        </div>
+
+        {/* 5 Separate Totals per SPEC §9 & §14 */}
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-4">
+          <div className="p-3 bg-bg/50 border border-border rounded text-center">
+            <div className="text-[11px] text-muted font-medium">Observed Requests</div>
+            <div className="text-lg font-mono font-bold text-text mt-1">{totals.observed ?? 0}</div>
+          </div>
+          <div className="p-3 bg-bg/50 border border-border rounded text-center">
+            <div className="text-[11px] text-muted font-medium">Stored Event Groups</div>
+            <div className="text-lg font-mono font-bold text-text mt-1">{totals.groups ?? 0}</div>
+          </div>
+          <div className="p-3 bg-bg/50 border border-border rounded text-center">
+            <div className="text-[11px] text-muted font-medium">Representative Samples</div>
+            <div className="text-lg font-mono font-bold text-text mt-1">{totals.samples ?? 0}</div>
+          </div>
+          <div className="p-3 bg-bg/50 border border-border rounded text-center">
+            <div className="text-[11px] text-muted font-medium">Security Alerts</div>
+            <div className="text-lg font-mono font-bold text-high mt-1">{totals.alerts ?? 0}</div>
+          </div>
+          <div className="p-3 bg-bg/50 border border-border rounded text-center">
+            <div className="text-[11px] text-muted font-medium">Rejected / Over-Budget</div>
+            <div className="text-lg font-mono font-bold text-muted mt-1">{totals.rejected ?? 0}</div>
+          </div>
+        </div>
+      </div>
+
+      {/* Risk Engine Breakdown & Factor Table */}
+      <div className="bg-surface border border-border rounded p-6">
+        <div className="flex items-center justify-between mb-4 border-b border-border pb-3">
+          <div>
+            <h2 className="text-xs font-semibold text-text uppercase tracking-wider">
+              Explainable Risk Engine Breakdown
+            </h2>
+            <p className="text-[11px] text-muted">
+              Deterministic additive scoring capped at 100 with idle exponential half-life decay (30 min).
+            </p>
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="text-right">
+              <div className="text-[10px] text-muted uppercase">Effective Risk</div>
+              <div className="text-lg font-mono font-bold text-accent">
+                {incident.risk_effective} / 100
+              </div>
+            </div>
+            <div className="text-right border-l border-border pl-3">
+              <div className="text-[10px] text-muted uppercase">Raw Score</div>
+              <div className="text-lg font-mono font-bold text-text">
+                {incident.risk_score} / 100
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {riskFactors.length === 0 ? (
+          <div className="text-xs text-muted text-center py-4">No risk factors evaluated yet.</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead className="bg-raised border-b border-border text-muted font-medium">
+                <tr>
+                  <th className="px-3 py-2">Factor ID</th>
+                  <th className="px-3 py-2">Factor Label</th>
+                  <th className="px-3 py-2">Points Contributed</th>
+                  <th className="px-3 py-2">Evidence Detail</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/60 font-mono">
+                {riskFactors.map((f, i) => (
+                  <tr key={f.id || i} className="hover:bg-raised/30">
+                    <td className="px-3 py-2 text-accent">{f.id}</td>
+                    <td className="px-3 py-2 text-text font-sans font-medium">{f.label}</td>
+                    <td className="px-3 py-2 text-emerald-400 font-bold">+{f.points}</td>
+                    <td className="px-3 py-2 text-muted font-sans text-[11px]">{f.detail}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Linked Alerts Table */}
+      <div className="bg-surface border border-border rounded p-6">
+        <h2 className="text-xs font-semibold text-text uppercase tracking-wider mb-3">
+          Linked Security Alerts ({alerts.length})
+        </h2>
+        {alerts.length === 0 ? (
+          <div className="text-xs text-muted text-center py-4">No alerts linked to this incident.</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead className="bg-raised border-b border-border text-muted font-medium">
+                <tr>
+                  <th className="px-3 py-2">Alert ID</th>
+                  <th className="px-3 py-2">Rule ID</th>
+                  <th className="px-3 py-2">Category</th>
+                  <th className="px-3 py-2">Severity</th>
+                  <th className="px-3 py-2">Occurrences</th>
+                  <th className="px-3 py-2">Detection Latency</th>
+                  <th className="px-3 py-2">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/60 font-mono">
+                {alerts.map((al) => (
+                  <tr key={al.alert_id} className="hover:bg-raised/30">
+                    <td className="px-3 py-2 text-accent">{al.alert_id}</td>
+                    <td className="px-3 py-2 font-bold text-text">{al.rule_id}</td>
+                    <td className="px-3 py-2 text-muted font-sans capitalize">{al.category}</td>
+                    <td className="px-3 py-2">
+                      <SeverityChip severity={al.severity} />
+                    </td>
+                    <td className="px-3 py-2 tabular-nums text-text">{al.occurrence_count}</td>
+                    <td className="px-3 py-2 tabular-nums text-muted">{al.detection_latency_ms} ms</td>
+                    <td className="px-3 py-2 uppercase text-[10px] text-muted">{al.status}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Paginated Evidence Events (raw event groups) */}
+      <div className="bg-surface border border-border rounded p-6">
+        <h2 className="text-xs font-semibold text-text uppercase tracking-wider mb-3">
+          Representative Telemetry Evidence ({evidence.length} groups)
+        </h2>
+        {evidence.length === 0 ? (
+          <div className="text-xs text-muted text-center py-4">No event groups recorded for this incident.</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead className="bg-raised border-b border-border text-muted font-medium">
+                <tr>
+                  <th className="px-3 py-2">Fingerprint</th>
+                  <th className="px-3 py-2">Method</th>
+                  <th className="px-3 py-2">Endpoint</th>
+                  <th className="px-3 py-2">Status</th>
+                  <th className="px-3 py-2">Hits</th>
+                  <th className="px-3 py-2">Matched Marker / UA</th>
+                  <th className="px-3 py-2">Last Seen</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/60 font-mono text-[11px]">
+                {evidence.map((ev) => {
+                  const sample = ev.samples?.[ev.samples.length - 1] || {};
+                  return (
+                    <tr key={ev.fingerprint} className="hover:bg-raised/30">
+                      <td className="px-3 py-2 text-accent truncate max-w-[100px]" title={ev.fingerprint}>
+                        {ev.fingerprint?.slice(0, 8)}...
+                      </td>
+                      <td className="px-3 py-2 font-semibold text-text">{ev.method}</td>
+                      <td className="px-3 py-2 text-muted truncate max-w-[180px]">{ev.endpoint}</td>
+                      <td className="px-3 py-2 tabular-nums text-text">{ev.status_code}</td>
+                      <td className="px-3 py-2 tabular-nums text-text">{ev.occurrence_count}</td>
+                      <td className="px-3 py-2 font-sans text-xs text-critical max-w-xs truncate" title={sample.matched_field}>
+                        {/* Hostile string rendered safely as plain text */}
+                        {sample.matched_field || "—"}
+                      </td>
+                      <td className="px-3 py-2">
+                        <TimeCell timestamp={ev.last_seen} />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Two Column Section: Lifecycle Transitions & Notes */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Timeline / Transitions */}
+        <div className="bg-surface border border-border rounded p-6">
+          <h2 className="text-xs font-semibold text-text uppercase tracking-wider mb-3">
+            Incident Lifecycle History
+          </h2>
+          {transitions.length === 0 ? (
+            <div className="text-xs text-muted text-center py-4">No lifecycle transitions recorded.</div>
+          ) : (
+            <ul className="space-y-3">
+              {transitions.map((t, idx) => (
+                <li key={idx} className="flex items-start gap-3 text-xs border-l-2 border-accent pl-3 py-0.5">
+                  <div className="flex-1">
+                    <div className="flex items-center justify-between text-muted">
+                      <span className="font-semibold text-text">{t.actor}</span>
+                      <TimeCell timestamp={t.ts} />
+                    </div>
+                    <div className="text-muted mt-0.5">{t.detail}</div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        {/* Analyst Notes Thread */}
+        <div className="bg-surface border border-border rounded p-6 flex flex-col justify-between">
+          <div>
+            <h2 className="text-xs font-semibold text-text uppercase tracking-wider mb-3">
+              Analyst Investigation Notes ({notes.length} / 50)
+            </h2>
+
+            <div className="space-y-3 max-h-60 overflow-y-auto mb-4">
+              {notes.length === 0 ? (
+                <div className="text-xs text-muted text-center py-4">No notes added by analysts yet.</div>
+              ) : (
+                notes.map((n, i) => (
+                  <div key={i} className="p-2.5 rounded bg-bg/50 border border-border text-xs space-y-1">
+                    <div className="flex items-center justify-between text-[11px] text-muted">
+                      <span className="font-semibold text-text font-mono">{n.author}</span>
+                      <TimeCell timestamp={n.ts} />
+                    </div>
+                    <p className="text-text whitespace-pre-wrap">{n.text}</p>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          <form onSubmit={handleAddNote} className="flex gap-2 pt-2 border-t border-border">
+            <input
+              type="text"
+              value={newNote}
+              onChange={(e) => setNewNote(e.target.value)}
+              placeholder="Add investigation observation or rationale..."
+              maxLength={500}
+              className="flex-1 px-3 py-1.5 text-xs bg-bg border border-border rounded text-text placeholder-muted focus:outline-none focus:ring-1 focus:ring-accent"
+            />
+            <button
+              type="submit"
+              disabled={submittingNote || !newNote.trim()}
+              className="px-3 py-1.5 bg-accent text-bg font-semibold text-xs rounded hover:bg-accent/90 transition-colors disabled:opacity-40 inline-flex items-center gap-1"
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>Post</span>
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+  );
+}

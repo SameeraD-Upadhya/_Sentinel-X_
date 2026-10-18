@@ -194,6 +194,11 @@ def refresh_incident_state(incident_id: str) -> dict:
     )
     risk_lvl = get_risk_level(raw_risk)
 
+    # Map MITRE ATT&CK techniques with evidence conditions per SPEC §16
+    from app.intel import map_incident_techniques
+    events = list(db.events.find({"incident_id": incident_id}))
+    technique_ids = map_incident_techniques(alerts, events)
+
     # Update incident doc
     db.incidents.update_one(
         {"incident_id": incident_id},
@@ -201,10 +206,12 @@ def refresh_incident_state(incident_id: str) -> dict:
             "$set": {
                 "risk_score": raw_risk,
                 "risk_factors": factors,
+                "technique_ids": technique_ids,
                 "last_seen": current_time,
             }
         },
     )
+
 
     # Refresh consolidated incident_logs doc
     totals = compute_incident_totals(incident_id, source_ip)

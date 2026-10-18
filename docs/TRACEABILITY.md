@@ -18,7 +18,7 @@
 | 10 | Attack graph from real relationships | 5 | `backend/app/graph.py`, `defense-center/src/pages/AttackGraph.jsx` | — | Not implemented |
 | 11 | Detection Rules page | 3 | `backend/app/api/rules.py`, `defense-center/src/pages/Rules.jsx` | — | Not implemented |
 | 12 | REDLAB browser-originated traffic | 1, 4 | `backend/app/scenarios.py`, `redlab/src/` | — | Not implemented |
-| 13 | Mobile/LAN support, CORS, source IP | 0, 1, 4, 6 | `scripts/start.ps1`, `scripts/start.sh`, `backend/app/main.py` | — | Not implemented |
+| 13 | Mobile/LAN support, CORS, source IP | 0, 1, 4, 6 | `scripts/start.ps1`, `scripts/start.sh`, `backend/app/main.py` | CORS outermost verified; LAN IP start script; /api/health CORS 200 OK | Implemented |
 | 14 | Threat intelligence | 5 | `backend/app/intel.py`, `backend/app/data/threat_indicators.json` | — | Not implemented |
 | 15 | ATT&CK mapping | 5 | `backend/app/data/attack_techniques.json`, `scripts/build_attack_subset.py` | — | Not implemented |
 | 16 | Reports | 5, 6 | `backend/app/report.py`, `defense-center/src/pages/Report.jsx` | — | Not implemented |

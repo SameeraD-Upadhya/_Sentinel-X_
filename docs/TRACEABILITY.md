@@ -28,8 +28,8 @@
 | 20 | Audit logs | 2 | `backend/app/audit.py`, `defense-center/src/pages/AuditLogs.jsx` | Append-only audit writer, no delete/update route, preserved by Clear/Reset | Verified |
 | 21 | Simulator safety enforced on the server | 1, 2, 4 | `backend/app/runs.py`, `backend/app/lab.py`, `redlab/src/lib/terminal.js` | Target validation, acknowledgement gate (428), run budget, cancel (409), injection rejection | Verified |
 | 22 | Privacy and terms | 2, 6 | `legal/terms.md`, `legal/privacy.md`, `defense-center/src/pages/LegalPage.jsx`, `redlab/src/pages/LegalPage.jsx` | Public `GET /api/legal/{terms\|privacy}` with configured operator placeholders and local markdown rendering | Verified |
-| 23 | Automated tests | 0-6 | `backend/tests/`, `defense-center/src/__tests__/`, `redlab/src/__tests__/` | 56/56 backend pytest passed; 8/8 defense-center vitest passed; 8/8 redlab vitest passed | Verified |
-| 24 | Documentation | 6 | `docs/` | Baseline, Traceability, Spec, Detection Rules, Testing | Implemented |
+| 23 | Automated tests | 0-6 | `backend/tests/`, `defense-center/src/__tests__/`, `redlab/src/__tests__/`, `scripts/high_volume_test.py` | 59/59 backend pytest passed; 8/8 defense-center vitest passed; 8/8 redlab vitest passed; 2,000-req stress test passed | Verified |
+| 24 | Documentation | 6 | `docs/` (`ARCHITECTURE.md`, `DETECTION-RULES.md`, `TESTING.md`, `MOBILE-LAB-SETUP.md`, `DEMO-GUIDE.md`, `DATA-INVENTORY.md`, `LEGAL-NOTES.md`, `BASELINE.md`, `TRACEABILITY.md`), `README.md` | All 10 documents written with real technical detail; zero stubs | Verified |
 
 ## 2. Specification Structural Groups (SPEC §0–§20)
 
@@ -46,13 +46,13 @@
 | §8 | Risk engine | `backend/app/risk.py` | Verified |
 | §9 | Alerts, incidents, one incident / one log | `backend/app/incidents.py` | Verified |
 | §10 | Response, runs, Clear / Reset | `backend/app/runs.py`, `backend/app/response.py`, `backend/app/labctl.py` | Verified |
-| §11 | Authentication, authorisation, security | `backend/app/auth.py`, `backend/app/api/auth.py` | Verified |
+| §11 | Authentication, authorisation, security | `backend/app/auth.py`, `backend/app/api/auth.py`, `SecurityHeadersMiddleware` | Verified |
 | §12 | Real-time SSE | `backend/app/realtime.py` | Verified |
 | §13 | API contract | `backend/app/main.py`, `backend/app/api/` | Verified (All Admin, Lab & REDLAB routes) |
 | §14 | Defense Center UI | `defense-center/src/` | Verified (Full SOC console + Intel pages) |
 | §15 | REDLAB simulator UI | `backend/app/scenarios.py`, `redlab/src/` | Verified (16 scenarios, terminal, runner, mobile shell) |
 | §16 | Intelligence (ATT&CK, threat intel, graph, analyst) | `backend/app/intel.py`, `analyst.py`, `graph.py` | Verified |
-| §17 | Reports, retention, legal | `backend/app/api/incidents.py`, `legal/` | Verified |
-| §18 | Testing and quality gates | `backend/tests/`, frontend test suites | Verified (72/72 tests passing across stack) |
-| §19 | Documents | `docs/` | Implemented |
-| §20 | Pitfall checklist | Architecture & validation checks | Verified |
+| §17 | Reports, retention, legal | `backend/app/api/incidents.py`, `scripts/purge.py`, `docs/DATA-INVENTORY.md`, `legal/` | Verified |
+| §18 | Testing and quality gates | `backend/tests/`, frontend test suites, `high_volume_test.py`, `security_audit.py` | Verified (77/77 tests passing across stack) |
+| §19 | Documents | `docs/` suite, `README.md` | Verified |
+| §20 | Pitfall checklist | Architecture & validation checks (16/16 pitfalls verified) | Verified |

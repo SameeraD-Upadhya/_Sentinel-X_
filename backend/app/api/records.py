@@ -474,16 +474,21 @@ def get_legal_document(doc_name: str):
     with open(filepath, "r", encoding="utf-8") as f:
         content = f.read()
 
-    # Replace operator placeholders
-    content = content.replace("{{OPERATOR_NAME}}", settings.LEGAL_OPERATOR_NAME)
-    content = content.replace("{{CONTACT_EMAIL}}", settings.LEGAL_CONTACT_EMAIL)
-    content = content.replace("{{GOVERNING_LAW}}", settings.LEGAL_GOVERNING_LAW)
+    # Replace operator placeholders per SPEC §17 (unset shows "Not configured")
+    op_name = settings.LEGAL_OPERATOR_NAME.strip() if settings.LEGAL_OPERATOR_NAME else "Not configured"
+    contact = settings.LEGAL_CONTACT_EMAIL.strip() if settings.LEGAL_CONTACT_EMAIL else "Not configured"
+    gov_law = settings.LEGAL_GOVERNING_LAW.strip() if settings.LEGAL_GOVERNING_LAW else "Not configured"
+
+    content = content.replace("{{OPERATOR_NAME}}", op_name)
+    content = content.replace("{{CONTACT_EMAIL}}", contact)
+    content = content.replace("{{GOVERNING_LAW}}", gov_law)
 
     return {
         "document": doc_name,
         "version": "1.0",
-        "operator": settings.LEGAL_OPERATOR_NAME,
-        "contact": settings.LEGAL_CONTACT_EMAIL,
-        "governing_law": settings.LEGAL_GOVERNING_LAW,
+        "operator": op_name,
+        "contact": contact,
+        "governing_law": gov_law,
         "markdown": content,
     }
+

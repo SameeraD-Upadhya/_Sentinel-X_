@@ -122,6 +122,19 @@ class OriginGuardMiddleware(BaseHTTPMiddleware):
         return await call_next(request)
 
 
+class SecurityHeadersMiddleware(BaseHTTPMiddleware):
+    """Adds security headers per SPEC §11 to all HTTP responses."""
+
+    async def dispatch(self, request: Request, call_next):
+        response = await call_next(request)
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"
+        )
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        return response
+
+
 # --- Lifespan ---
 
 @asynccontextmanager
@@ -135,9 +148,10 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="SENTINEL-X", lifespan=lifespan)
 
 # Middleware stack (last added is outermost):
-# request -> CORSMiddleware -> OriginGuardMiddleware -> GateMiddleware -> router
+# request -> CORSMiddleware -> SecurityHeadersMiddleware -> OriginGuardMiddleware -> GateMiddleware -> router
 app.add_middleware(GateMiddleware)
 app.add_middleware(OriginGuardMiddleware)
+app.add_middleware(SecurityHeadersMiddleware)
 
 # CORS outermost per SPEC §3 / §20 pitfall 1
 redlab_origins = [

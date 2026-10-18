@@ -163,7 +163,33 @@ REDLAB is designed to originate real HTTP traffic directly from mobile phones or
 
 ---
 
-## 8. Honest System Limits
+---
+
+## 8. Interface Screenshots
+
+The running Defense Center and REDLAB consoles captured during active simulation:
+
+### Live Security Operations Dashboard
+![Defense Center Live Dashboard](docs/screenshots/dashboard_live.png)
+
+### REDLAB Adversary Scenario Catalog
+![REDLAB Scenarios](docs/screenshots/redlab_scenarios.png)
+
+### REDLAB Interactive Execution & Terminal
+![REDLAB Execution](docs/screenshots/redlab_execution.png)
+
+### STIX v20.0 MITRE ATT&CK Matrix Coverage
+![MITRE ATT&CK Matrix](docs/screenshots/mitre_attack.png)
+
+### Deterministic SVG Attack Graph
+![Attack Graph](docs/screenshots/attack_graph.png)
+
+### AI Security Analyst (Grounded Database Evidence)
+![AI Security Analyst](docs/screenshots/ai_analyst.png)
+
+---
+
+## 9. Honest System Limits
 
 - **Application-Level Containment:** Containment operates strictly via HTTP 403 (block) and HTTP 429 (rate limit) status codes on the `/lab/*` application routes. It **never** modifies operating system firewalls, iptables, routing tables, or network interfaces.
 - **Decoy Scope:** Decoy endpoints return static inert JSON payloads. No system commands, database queries, or arbitrary files are executed.
@@ -172,7 +198,7 @@ REDLAB is designed to originate real HTTP traffic directly from mobile phones or
 
 ---
 
-## 9. Future Work (Deferred Scope)
+## 10. Future Work (Deferred Scope / P2)
 
 The following enterprise extensions are deliberately out of scope for this build:
 - CEF / Syslog daemon export
@@ -180,3 +206,4 @@ The following enterprise extensions are deliberately out of scope for this build
 - Distributed multi-node remote sensors
 - Cloud SIEM forwarders
 - Hybrid neural anomaly detection
+

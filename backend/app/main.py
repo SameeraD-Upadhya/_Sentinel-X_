@@ -218,6 +218,27 @@ def health():
 
 
 # --- Serve built Defense Center if dist exists (production mode per SPEC §3) ---
+class SPAStaticFiles(StaticFiles):
+    """Serve static files, falling back to index.html for client-side SPA routing."""
+
+    async def get_response(self, path: str, scope):
+        # Don't intercept API, Lab, or REDLAB routes
+        if path.startswith("api/") or path.startswith("lab/") or path.startswith("redlab/"):
+            return Response(content='{"detail":"Not Found"}', status_code=404, media_type="application/json")
+        try:
+            response = await super().get_response(path, scope)
+            if response.status_code == 404:
+                # If requesting an asset with a file extension, return 404 (do not send HTML for missing CSS/JS)
+                if "." in os.path.basename(path):
+                    return response
+                return await super().get_response("index.html", scope)
+            return response
+        except Exception:
+            if "." in os.path.basename(path):
+                raise
+            return await super().get_response("index.html", scope)
+
+
 dc_dist = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "defense-center", "dist"))
 if os.path.exists(dc_dist):
-    app.mount("/", StaticFiles(directory=dc_dist, html=True), name="defense_center")
+    app.mount("/", SPAStaticFiles(directory=dc_dist, html=True), name="defense_center")

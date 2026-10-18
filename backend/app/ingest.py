@@ -1,0 +1,345 @@
+# Ingestion pipeline per SPEC §6 and §7
+import hashlib
+import re
+import time
+from datetime import timedelta
+from typing import Any
+
+from fastapi import Request, Response
+from pymongo.errors import ConnectionFailure, ServerSelectionTimeoutError
+
+from app.clock import now
+from app.config import settings
+from app.database import get_db
+from app.incidents import get_or_create_open_incident, record_finding
+from app.rules import (
+    DECOY_PATHS,
+    GENERIC_INJECTION_SHAPES,
+    INERT_MARKER_REGEX,
+    SCANNER_SIGNATURES,
+    RuleContext,
+    evaluate_rules,
+)
+
+
+def normalise_endpoint(path: str) -> str:
+    """Normalise dynamic paths like /lab/api/items/123 -> /lab/api/items/{id}."""
+    # Strip query parameters for endpoint normalisation
+    base_path = path.split("?")[0].rstrip("/")
+    if not base_path:
+        return "/"
+
+    parts = base_path.split("/")
+    # Check for /lab/api/items/{id}
+    if len(parts) >= 5 and parts[1] == "lab" and parts[2] == "api" and parts[3] == "items":
+        parts[4] = "{id}"
+        return "/".join(parts)
+    return base_path
+
+
+def check_containment(source_ip: str) -> tuple[str, dict | None]:
+    """Check if source_ip is allowlisted, blocked, or rate limited.
+
+    Returns (action, details):
+      - ("allowed", None)
+      - ("blocked", {until: ...})
+      - ("rate_limited", {retry_after: 10})
+    """
+    db = get_db()
+    current_time = now()
+
+    # Allowlist check from settings doc
+    lab_settings = db.settings.find_one({"_id": "lab"}) or {}
+    allowlist = lab_settings.get("allowlist", [])
+    if source_ip in allowlist:
+        return "allowed", None
+
+    # Blocked sources check
+    block = db.blocked_sources.find_one({"source_ip": source_ip})
+    if block:
+        expires_at = block.get("expires_at")
+        if expires_at and expires_at > current_time:
+            if block.get("kind") == "rate_limit":
+                # Rate limit action
+                return "rate_limited", {"retry_after": 10}
+            return "blocked", {"until": expires_at.isoformat()}
+
+    return "allowed", None
+
+
+def extract_matched_marker(text: str) -> str | None:
+    """Check text for lab inert markers or generic injection shapes."""
+    if not text:
+        return None
+    # Check for inert marker pattern
+    m = INERT_MARKER_REGEX.search(text)
+    if m:
+        return m.group(0)
+    # Check generic shapes
+    for shape in GENERIC_INJECTION_SHAPES:
+        if shape.search(text):
+            return text[:120]
+    return None
+
+
+def extract_matched_ua(ua: str) -> str | None:
+    """Check user agent string against scanner signatures."""
+    if not ua:
+        return None
+    ua_lower = ua.lower()
+    for sig in SCANNER_SIGNATURES:
+        if sig in ua_lower:
+            return sig
+    return None
+
+
+def create_window_reader():
+    """Create a window reader function that aggregates detection_windows over the DB."""
+    db = get_db()
+
+    def window_reader(source_ip: str, category: str, seconds: int) -> tuple[int, set[str]]:
+        current_bucket = int(now().timestamp())
+        min_bucket = current_bucket - seconds
+
+        pipeline = [
+            {
+                "$match": {
+                    "source_ip": source_ip,
+                    "category": category,
+                    "bucket": {"$gte": min_bucket},
+                }
+            },
+            {
+                "$group": {
+                    "_id": None,
+                    "total_count": {"$sum": "$count"},
+                    "all_keys": {"$push": "$keys"},
+                }
+            },
+        ]
+        results = list(db.detection_windows.aggregate(pipeline))
+        if not results:
+            return 0, set()
+
+        total = results[0].get("total_count", 0)
+        all_keys = results[0].get("all_keys", [])
+        flattened_keys = set()
+        for k_list in all_keys:
+            if isinstance(k_list, list):
+                flattened_keys.update(k_list)
+        return total, flattened_keys
+
+    return window_reader
+
+
+def process_lab_request(
+    request: Request,
+    raw_path: str,
+    method: str,
+    status_code: int,
+    username: str | None = None,
+    item_id: str | None = None,
+    raw_query: str = "",
+) -> tuple[str, str, dict | None]:
+    """Execute steps 3-9 of ingestion pipeline.
+
+    Returns:
+      (action, fingerprint, containment_detail)
+    """
+    receipt_time = time.monotonic()
+    current_time = now()
+    db = get_db()
+
+    # 2. Source IP
+    source_ip = request.state.source_ip if hasattr(request.state, "source_ip") else request.client.host
+
+    # Exempt endpoints skip steps 3-8
+    path_no_query = raw_path.split("?")[0]
+    if path_no_query in ("/lab/whoami", "/lab/health"):
+        return "allowed", "", None
+
+    # 3. Containment
+    action, detail = check_containment(source_ip)
+
+    # 4. Run attribution
+    run_id = request.headers.get("x-lab-run-id")
+    flags: list[str] = []
+    run_doc = None
+    if run_id:
+        run_doc = db.lab_runs.find_one({"run_id": run_id})
+        if not run_doc:
+            flags.append("unregistered_run")
+            run_id = None
+        else:
+            # Check state
+            if run_doc.get("state") not in ("ready", "running"):
+                db.lab_runs.update_one({"run_id": run_id}, {"$inc": {"observed.rejected": 1}})
+                return "rejected_cancelled", "", {"error": "run_cancelled"}
+            max_requests = run_doc.get("limits", {}).get("max_requests", settings.LAB_MAX_REQUESTS_PER_RUN)
+            current_obs = run_doc.get("observed", {}).get("requests", 0)
+            if current_obs >= max_requests:
+                db.lab_runs.update_one({"run_id": run_id}, {"$inc": {"observed.rejected": 1}})
+                return "rejected_budget", "", {"error": "run_budget_exceeded"}
+
+            # Mark run as running if was ready
+            inc_field = "observed.requests"
+            if action == "blocked":
+                inc_field = "observed.blocked"
+            elif action == "rate_limited":
+                inc_field = "observed.rate_limited"
+
+            db.lab_runs.update_one(
+                {"run_id": run_id},
+                {
+                    "$set": {"state": "running"},
+                    "$inc": {inc_field: 1},
+                },
+            )
+    else:
+        flags.append("unregistered_run")
+
+    # 5. Classify and Sanitise
+    normalised = normalise_endpoint(raw_path)
+    event_types: set[str] = {"request"}
+    categories: set[str] = {"request_rate"}
+
+    # Detection checks
+    if path_no_query == "/lab/login":
+        event_types.add("auth_failed")
+        categories.add("authentication")
+
+    if path_no_query in DECOY_PATHS:
+        event_types.add("recon_probe")
+        categories.add("reconnaissance")
+
+    # Marker check across query and path
+    matched_marker = extract_matched_marker(raw_query) or extract_matched_marker(raw_path)
+    if matched_marker:
+        event_types.add("injection_marker")
+        categories.add("injection")
+
+    # UA check
+    simulated_ua = request.headers.get("x-lab-simulated-ua")
+    real_ua = request.headers.get("user-agent", "")
+    matched_ua = extract_matched_ua(simulated_ua) if simulated_ua else None
+    matched_ua_field = "X-Lab-Simulated-UA" if matched_ua else None
+    if not matched_ua:
+        matched_ua = extract_matched_ua(real_ua)
+        matched_ua_field = "User-Agent" if matched_ua else None
+
+    if matched_ua:
+        event_types.add("suspicious_ua")
+        categories.add("user_agent")
+
+    # API check
+    if path_no_query.startswith("/lab/api/items"):
+        event_types.add("api_call")
+        categories.add("api_abuse")
+        if status_code >= 400:
+            categories.add("api_4xx")
+
+    # Primary event type for fingerprinting
+    primary_event_type = sorted(event_types)[0]
+    minute_bucket = current_time.replace(second=0, microsecond=0)
+
+    # 6. Upsert Event Group
+    fp_raw = f"{source_ip}|{normalised}|{method}|{primary_event_type}|{status_code}|{run_id}|{minute_bucket.isoformat()}"
+    fingerprint = hashlib.sha1(fp_raw.encode("utf-8")).hexdigest()
+
+    sample = {
+        "ts": current_time,
+        "path": raw_path[:200],
+        "query_excerpt": raw_query[:120] if raw_query else "",
+        "ua": (simulated_ua or real_ua)[:200],
+        "step": request.headers.get("x-lab-step", ""),
+        "matched_field": matched_marker or matched_ua or "",
+    }
+    if username:
+        sample["username"] = username[:32]
+
+    # Open incident lookup for association
+    incident = get_or_create_open_incident(source_ip, run_id)
+    incident_id = incident.get("incident_id")
+
+    event_upsert = {
+        "$inc": {"occurrence_count": 1},
+        "$min": {"first_seen": current_time},
+        "$max": {"last_seen": current_time},
+        "$push": {"samples": {"$each": [sample], "$slice": -settings.EVENT_SAMPLE_LIMIT}},
+        "$setOnInsert": {
+            "source_ip": source_ip,
+            "endpoint": normalised,
+            "method": method,
+            "status_code": status_code,
+            "event_type": primary_event_type,
+            "action": action,
+            "severity": "low",
+            "rule_ids": [],
+            "run_id": run_id,
+            "flags": flags,
+            "incident_id": incident_id,
+            "expires_at": current_time + timedelta(days=settings.RETENTION_DAYS_EVENTS),
+        },
+    }
+    db.events.update_one({"_id": fingerprint}, event_upsert, upsert=True)
+
+    # 7. Update detection_windows (1-second buckets)
+    bucket_sec = int(current_time.timestamp())
+    ttl_expires = current_time + timedelta(hours=1)
+
+    for cat in categories:
+        win_id = f"{source_ip}|{cat}|{bucket_sec}"
+        win_update: dict = {
+            "$inc": {"count": 1},
+            "$setOnInsert": {
+                "source_ip": source_ip,
+                "category": cat,
+                "bucket": bucket_sec,
+                "expires_at": ttl_expires,
+            },
+        }
+        # Add distinct key if applicable
+        distinct_key = None
+        if cat == "reconnaissance":
+            distinct_key = path_no_query
+        elif cat == "api_abuse" and item_id:
+            distinct_key = item_id
+
+        if distinct_key:
+            win_update["$addToSet"] = {"keys": distinct_key}
+
+        db.detection_windows.update_one({"_id": win_id}, win_update, upsert=True)
+
+    # 8. Evaluate rules
+    window_reader = create_window_reader()
+    current_categories = set(incident.get("categories", []))
+
+    ctx = RuleContext(
+        source_ip=source_ip,
+        endpoint_normalised=normalised,
+        method=method,
+        path=raw_path,
+        status_code=status_code,
+        event_types=event_types,
+        window_reader=window_reader,
+        incident_categories=current_categories,
+        matched_marker=matched_marker,
+        matched_ua=matched_ua,
+        matched_ua_field=matched_ua_field,
+    )
+
+    findings = evaluate_rules(ctx)
+    latency_ms = round((time.monotonic() - receipt_time) * 1000, 2)
+
+    for f in findings:
+        record_finding(incident, f, evidence_event_id=fingerprint, latency_ms=latency_ms)
+        # Update event's severity and rule_ids
+        db.events.update_one(
+            {"_id": fingerprint},
+            {
+                "$addToSet": {"rule_ids": f.rule_id},
+                "$set": {"severity": f.severity},
+            },
+        )
+
+    return action, fingerprint, detail

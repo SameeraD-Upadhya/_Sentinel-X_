@@ -66,12 +66,35 @@ def init_db() -> bool:
         upsert=True,
     )
 
-    # Phase-0 indexes (more added in later phases as collections are created)
+    # Indexes per SPEC §5
     db.users.create_index([("username", ASCENDING)], unique=True)
     db.sessions.create_index([("session_id", ASCENDING)], unique=True)
     db.sessions.create_index("expires_at", expireAfterSeconds=0)
     db.audit_logs.create_index([("ts", ASCENDING)])
     db.audit_logs.create_index([("action", ASCENDING), ("ts", ASCENDING)])
+
+    # Events & Sliding Windows
+    db.events.create_index([("source_ip", ASCENDING), ("last_seen", ASCENDING)])
+    db.events.create_index([("last_seen", ASCENDING)])
+    db.events.create_index([("run_id", ASCENDING)])
+    db.events.create_index([("incident_id", ASCENDING)])
+    db.events.create_index("expires_at", expireAfterSeconds=0)
+
+    db.detection_windows.create_index([("source_ip", ASCENDING), ("category", ASCENDING), ("bucket", ASCENDING)])
+    db.detection_windows.create_index("expires_at", expireAfterSeconds=0)
+
+    # Alerts & Incidents
+    db.alerts.create_index([("incident_id", ASCENDING), ("rule_id", ASCENDING)], unique=True)
+    db.alerts.create_index([("status", ASCENDING), ("severity", ASCENDING), ("last_seen", ASCENDING)])
+
+    db.incidents.create_index([("incident_id", ASCENDING)], unique=True)
+    db.incidents.create_index([("source_ip", ASCENDING), ("status", ASCENDING), ("last_seen", ASCENDING)])
+    db.incidents.create_index([("status", ASCENDING), ("risk_score", ASCENDING)])
+
+    # Runs & Containment
+    db.lab_runs.create_index([("run_id", ASCENDING)], unique=True)
+    db.lab_runs.create_index([("source_ip", ASCENDING), ("created_at", ASCENDING)])
+    db.blocked_sources.create_index([("source_ip", ASCENDING)], unique=True)
 
     return True
 

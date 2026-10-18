@@ -1,44 +1,19 @@
-import ipaddress
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from app.config import settings
-from app.database import init_db, is_mongo_ok, ping_mongo
 from app.clock import now
+from app.config import settings
+from app.database import get_db, init_db, is_mongo_ok, ping_mongo
+from app.lab import router as lab_router
+from app.runs import router as runs_router
 
 
-# --- Origin guard middleware (blocks cross-origin requests to /api) ---
-
-class OriginGuardMiddleware(BaseHTTPMiddleware):
-    """Reject /api requests whose Origin header indicates a different site.
-
-    Per SPEC §3: /api is same-origin only. An Origin header present and not
-    matching the request's own host (or the Vite dev origin) is rejected.
-    """
-
-    async def dispatch(self, request: Request, call_next):
-        # /api/health is public per SPEC §13
-        if request.url.path.startswith("/api") and request.url.path != "/api/health":
-            origin = request.headers.get("origin")
-            if origin:
-                # Same-origin: origin matches the request host
-                host = request.headers.get("host", "")
-                scheme = "https" if settings.HTTPS else "http"
-                own_origin = f"{scheme}://{host}"
-                vite_dev = f"{scheme}://localhost:5173"
-                if origin not in (own_origin, vite_dev):
-                    return Response(
-                        content='{"error":"origin_rejected"}',
-                        status_code=403,
-                        media_type="application/json",
-                    )
-        return await call_next(request)
-
-
-# --- Source IP resolution ---
+# --- Source IP resolution per SPEC §3 ---
 
 def resolve_source_ip(request: Request) -> str:
     """Return the client IP, honouring TRUSTED_PROXIES for X-Forwarded-For."""
@@ -58,6 +33,90 @@ def resolve_source_ip(request: Request) -> str:
     return peer
 
 
+# --- Gate Middleware per SPEC §6 step 1 ---
+
+class GateMiddleware(BaseHTTPMiddleware):
+    """Enforces body/path/header caps, kill switch, reset guard, and attaches source IP."""
+
+    async def dispatch(self, request: Request, call_next):
+        # 1. Attach resolved source_ip to request.state
+        request.state.source_ip = resolve_source_ip(request)
+
+        # 2. Path limit: max 200 chars
+        if len(request.url.path) > 200:
+            return Response(
+                content='{"error":"header_or_path_too_large"}',
+                status_code=400,
+                media_type="application/json",
+            )
+
+        # 3. Header limits: max 512 chars per header value
+        for name, value in request.headers.items():
+            if len(value) > 512:
+                return Response(
+                    content='{"error":"header_or_path_too_large"}',
+                    status_code=400,
+                    media_type="application/json",
+                )
+
+        # 4. Body size limit
+        content_length = request.headers.get("content-length")
+        if content_length:
+            try:
+                if int(content_length) > settings.LAB_MAX_PAYLOAD_BYTES:
+                    return Response(
+                        content='{"error":"payload_too_large"}',
+                        status_code=413,
+                        media_type="application/json",
+                    )
+            except ValueError:
+                pass
+
+        # 5. Kill switch and reset guard on /lab/* (excluding /lab/whoami and /lab/health)
+        path = request.url.path.rstrip("/")
+        if path.startswith("/lab") and path not in ("/lab/whoami", "/lab/health"):
+            db = get_db()
+            lab_settings = db.settings.find_one({"_id": "lab"}) or {}
+            lab_enabled = lab_settings.get("lab_enabled", True)
+            reset_in_progress = lab_settings.get("reset_in_progress", False)
+
+            if not lab_enabled or reset_in_progress:
+                return Response(
+                    content='{"error":"lab_disabled"}',
+                    status_code=503,
+                    media_type="application/json",
+                )
+
+        return await call_next(request)
+
+
+# --- Origin guard middleware per SPEC §3 (blocks cross-origin requests to /api) ---
+
+class OriginGuardMiddleware(BaseHTTPMiddleware):
+    """Reject /api requests whose Origin header indicates a different site.
+
+    Per SPEC §3: /api is same-origin only. An Origin header present and not
+    matching the request's own host (or the Vite dev origin) is rejected.
+    """
+
+    async def dispatch(self, request: Request, call_next):
+        # /api/health is public per SPEC §13
+        if request.url.path.startswith("/api") and request.url.path != "/api/health":
+            origin = request.headers.get("origin")
+            if origin:
+                host = request.headers.get("host", "")
+                scheme = "https" if settings.HTTPS else "http"
+                own_origin = f"{scheme}://{host}"
+                vite_dev = f"{scheme}://localhost:5173"
+                if origin not in (own_origin, vite_dev):
+                    return Response(
+                        content='{"error":"origin_rejected"}',
+                        status_code=403,
+                        media_type="application/json",
+                    )
+        return await call_next(request)
+
+
 # --- Lifespan ---
 
 @asynccontextmanager
@@ -70,10 +129,12 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="SENTINEL-X", lifespan=lifespan)
 
-# Add Origin guard first so CORSMiddleware wraps it and is outermost
+# Middleware stack (last added is outermost):
+# request -> CORSMiddleware -> OriginGuardMiddleware -> GateMiddleware -> router
+app.add_middleware(GateMiddleware)
 app.add_middleware(OriginGuardMiddleware)
 
-# CORS added last so it is outermost (SPEC §3 / §20 pitfall 1)
+# CORS outermost per SPEC §3 / §20 pitfall 1
 redlab_origins = [
     o.strip()
     for o in settings.REDLAB_ALLOWED_ORIGINS.split(",")
@@ -92,6 +153,9 @@ app.add_middleware(
     allow_credentials=False,
 )
 
+# Register routers
+app.include_router(lab_router)
+app.include_router(runs_router)
 
 
 # --- Health endpoint (public) ---
@@ -107,10 +171,6 @@ def health():
 
 
 # --- Serve built Defense Center if dist exists (production mode per SPEC §3) ---
-import os
-from fastapi.staticfiles import StaticFiles
-
 dc_dist = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "defense-center", "dist"))
 if os.path.exists(dc_dist):
     app.mount("/", StaticFiles(directory=dc_dist, html=True), name="defense_center")
-

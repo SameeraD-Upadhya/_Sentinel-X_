@@ -122,31 +122,37 @@ export default function Users() {
   const columns = [
     {
       header: "Username",
+      field: "username",
       accessor: "username",
-      render: (val, row) => (
-        <div className="flex items-center gap-2">
-          <div className="w-6 h-6 rounded bg-raised border border-border flex items-center justify-center font-mono text-xs font-bold text-accent">
-            {val.slice(0, 2).toUpperCase()}
-          </div>
-          <div>
-            <div className="font-semibold text-text flex items-center gap-1.5">
-              {val}
-              {row.username === currentUser?.username && (
-                <span className="text-[10px] bg-accent/20 text-accent px-1.5 py-0.2 rounded font-mono">
-                  You
-                </span>
-              )}
+      render: (val, row) => {
+        const uname = val || row?.username || "";
+        const initials = uname.length >= 2 ? uname.slice(0, 2).toUpperCase() : uname.toUpperCase() || "OP";
+        return (
+          <div className="flex items-center gap-2">
+            <div className="w-6 h-6 rounded bg-raised border border-border flex items-center justify-center font-mono text-xs font-bold text-accent">
+              {initials}
+            </div>
+            <div>
+              <div className="font-semibold text-text flex items-center gap-1.5">
+                {uname}
+                {uname === currentUser?.username && (
+                  <span className="text-[10px] bg-accent/20 text-accent px-1.5 py-0.2 rounded font-mono">
+                    You
+                  </span>
+                )}
+              </div>
             </div>
           </div>
-        </div>
-      ),
+        );
+      },
     },
     {
       header: "Role",
+      field: "role",
       accessor: "role",
       render: (val, row) => (
         <select
-          value={val}
+          value={val || row?.role || "analyst"}
           onChange={(e) => handleRoleChange(row.username, e.target.value)}
           disabled={row.username === currentUser?.username}
           className="bg-raised border border-border rounded px-2 py-1 text-xs text-text focus:outline-none focus:border-accent disabled:opacity-60"
@@ -158,41 +164,51 @@ export default function Users() {
     },
     {
       header: "Status",
+      field: "active",
       accessor: "active",
-      render: (val, row) => (
-        <button
-          onClick={() => setToggleTarget(row)}
-          disabled={row.username === currentUser?.username && val}
-          className={`flex items-center gap-1.5 px-2 py-0.5 rounded text-xs font-medium border transition-colors ${
-            val
-              ? "bg-accent/10 border-accent/30 text-accent hover:bg-accent/20"
-              : "bg-critical/10 border-critical/30 text-critical hover:bg-critical/20"
-          } disabled:opacity-50`}
-        >
-          {val ? (
-            <>
-              <CheckCircle className="w-3.5 h-3.5" /> Active
-            </>
-          ) : (
-            <>
-              <XCircle className="w-3.5 h-3.5" /> Deactivated
-            </>
-          )}
-        </button>
-      ),
+      render: (val, row) => {
+        const isActive = val ?? row?.active ?? true;
+        return (
+          <button
+            onClick={() => setToggleTarget(row)}
+            disabled={row.username === currentUser?.username && isActive}
+            className={`flex items-center gap-1.5 px-2 py-0.5 rounded text-xs font-medium border transition-colors ${
+              isActive
+                ? "bg-accent/10 border-accent/30 text-accent hover:bg-accent/20"
+                : "bg-critical/10 border-critical/30 text-critical hover:bg-critical/20"
+            } disabled:opacity-50`}
+          >
+            {isActive ? (
+              <>
+                <CheckCircle className="w-3.5 h-3.5" /> Active
+              </>
+            ) : (
+              <>
+                <XCircle className="w-3.5 h-3.5" /> Deactivated
+              </>
+            )}
+          </button>
+        );
+      },
     },
     {
       header: "Last Login",
+      field: "last_login_at",
       accessor: "last_login_at",
-      render: (val) => (val ? <TimeCell isoTime={val} /> : <span className="text-muted text-xs italic">Never</span>),
+      render: (val, row) => {
+        const timeVal = val || row?.last_login_at;
+        return timeVal ? <TimeCell isoTime={timeVal} /> : <span className="text-muted text-xs italic">Never</span>;
+      },
     },
     {
       header: "Created",
+      field: "created_at",
       accessor: "created_at",
-      render: (val) => <TimeCell isoTime={val} />,
+      render: (val, row) => <TimeCell isoTime={val || row?.created_at} />,
     },
     {
       header: "Actions",
+      field: "actions",
       accessor: "actions",
       render: (_, row) => (
         <button
@@ -258,7 +274,7 @@ export default function Users() {
       ) : users.length === 0 ? (
         <EmptyState title="No users found" message="No operator accounts exist." />
       ) : (
-        <DataTable columns={columns} data={users} />
+        <DataTable columns={columns} data={users} keyField="username" />
       )}
 
       {/* Create User Modal */}

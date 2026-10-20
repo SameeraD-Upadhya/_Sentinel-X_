@@ -30,6 +30,8 @@ def is_private_or_loopback(host_str: str) -> bool:
 class RunCreatePayload(BaseModel):
     scenario_id: str
     params: dict[str, Any] | None = None
+    parameters: dict[str, Any] | None = None
+    acknowledge: bool | None = None
 
 
 class RunUpdatePayload(BaseModel):
@@ -42,6 +44,73 @@ class RunUpdatePayload(BaseModel):
 class AcknowledgePayload(BaseModel):
     version: str = "1.0"
     accepted: bool = True
+
+
+def expand_scenario_plan(sc: dict[str, Any], user_params: dict[str, Any]) -> list[dict[str, Any]]:
+    """Expand scenario stages into an ordered, executable step sequence for the runner."""
+    steps = []
+    plan_stages = sc.get("plan", [])
+    for stage in plan_stages:
+        method = stage.get("method", "GET")
+        delay_ms = int(user_params.get("delay_ms", stage.get("delay_ms", 50)))
+        count = int(user_params.get("count", stage.get("count", 1)))
+        stage_name = stage.get("stage", "")
+        headers = dict(stage.get("headers", {}))
+
+        if "paths" in stage:
+            for p in stage["paths"]:
+                step = {
+                    "stage": stage_name,
+                    "method": method,
+                    "path": p,
+                    "delay_ms": delay_ms,
+                }
+                if headers:
+                    step["headers"] = headers
+                if "X-Lab-Simulated-UA" in headers:
+                    step["simulated_ua"] = headers["X-Lab-Simulated-UA"]
+                steps.append(step)
+        elif "path_template" in stage:
+            for i in range(1, count + 1):
+                p = stage["path_template"].replace("{id}", str(i)).replace("{i}", str(i))
+                step = {
+                    "stage": stage_name,
+                    "method": method,
+                    "path": p,
+                    "delay_ms": delay_ms,
+                }
+                if headers:
+                    step["headers"] = headers
+                if "X-Lab-Simulated-UA" in headers:
+                    step["simulated_ua"] = headers["X-Lab-Simulated-UA"]
+                steps.append(step)
+        else:
+            base_p = stage.get("path", "/lab/ping")
+            for i in range(1, count + 1):
+                body = None
+                if "body_template" in stage:
+                    body = {
+                        k: v.replace("{i}", str(i)) if isinstance(v, str) else v
+                        for k, v in stage["body_template"].items()
+                    }
+                elif "body" in stage:
+                    body = stage["body"]
+
+                step = {
+                    "stage": stage_name,
+                    "method": method,
+                    "path": base_p,
+                    "delay_ms": delay_ms,
+                }
+                if body is not None:
+                    step["body"] = body
+                if headers:
+                    step["headers"] = headers
+                if "X-Lab-Simulated-UA" in headers:
+                    step["simulated_ua"] = headers["X-Lab-Simulated-UA"]
+                steps.append(step)
+
+    return steps
 
 
 # --- Catalog & Status ---
@@ -122,6 +191,8 @@ def create_run(request: Request, payload: RunCreatePayload):
     db = get_db()
     source_ip = request.state.source_ip if hasattr(request.state, "source_ip") else request.client.host
     current_time = now()
+    if current_time.tzinfo is None:
+        current_time = current_time.replace(tzinfo=timezone.utc)
 
     # 1. Target validation (server-side, §3)
     if not settings.LAB_ALLOW_NON_PRIVATE_TARGETS:
@@ -129,7 +200,14 @@ def create_run(request: Request, payload: RunCreatePayload):
         if not is_private_or_loopback(source_ip) or not is_private_or_loopback(host_header):
             raise HTTPException(status_code=400, detail="non_private_target_rejected")
 
-    # 2. Acknowledgement check (428 if not acknowledged)
+    # 2. Acknowledgement check (auto-acknowledge if payload specifies acknowledge=True)
+    if payload.acknowledge:
+        db.acknowledgements.update_one(
+            {"source_ip": source_ip, "version": "1.0"},
+            {"$set": {"accepted": True, "acknowledged_at": current_time}},
+            upsert=True,
+        )
+
     ack = db.acknowledgements.find_one({"source_ip": source_ip, "version": "1.0"})
     if not ack or not ack.get("accepted"):
         raise HTTPException(
@@ -142,6 +220,8 @@ def create_run(request: Request, payload: RunCreatePayload):
     if not sc:
         raise HTTPException(status_code=404, detail="scenario_not_found")
 
+    user_params = payload.params or payload.parameters or {}
+
     # 4. Check active run for this source
     active = db.lab_runs.find_one({
         "source_ip": source_ip,
@@ -150,6 +230,8 @@ def create_run(request: Request, payload: RunCreatePayload):
     if active:
         # Check watchdog expiration
         created_at = active.get("created_at", current_time)
+        if created_at and created_at.tzinfo is None:
+            created_at = created_at.replace(tzinfo=timezone.utc)
         if (current_time - created_at).total_seconds() > settings.LAB_MAX_DURATION_SECONDS:
             db.lab_runs.update_one(
                 {"_id": active["_id"]},
@@ -164,7 +246,10 @@ def create_run(request: Request, payload: RunCreatePayload):
         sort=[("ended_at", -1)],
     )
     if last_run and last_run.get("ended_at"):
-        elapsed = (current_time - last_run["ended_at"]).total_seconds()
+        ended_at = last_run["ended_at"]
+        if ended_at and ended_at.tzinfo is None:
+            ended_at = ended_at.replace(tzinfo=timezone.utc)
+        elapsed = (current_time - ended_at).total_seconds()
         if elapsed < settings.LAB_COOLDOWN_SECONDS:
             remaining = int(settings.LAB_COOLDOWN_SECONDS - elapsed)
             raise HTTPException(
@@ -173,20 +258,22 @@ def create_run(request: Request, payload: RunCreatePayload):
                 headers={"Retry-After": str(remaining)},
             )
 
-    # 6. Create run document
+    # 6. Create run document and expanded plan
     run_id = f"RUN-{secrets.token_hex(4).upper()}"
     limits = {
         "max_requests": sc["limits"].get("max_requests", settings.LAB_MAX_REQUESTS_PER_RUN),
         "timeout_seconds": sc["limits"].get("timeout_seconds", settings.LAB_MAX_DURATION_SECONDS),
     }
     expires_at = current_time + timedelta(seconds=limits["timeout_seconds"])
+    expanded_plan = expand_scenario_plan(sc, user_params)
 
     run_doc = {
         "run_id": run_id,
         "scenario_id": payload.scenario_id,
         "source_ip": source_ip,
-        "params": payload.params or {},
+        "params": user_params,
         "limits": limits,
+        "plan": expanded_plan,
         "state": "ready",
         "created_at": current_time,
         "started_at": None,
@@ -225,6 +312,7 @@ def create_run(request: Request, payload: RunCreatePayload):
         "limits": limits,
         "expires_at": expires_at.isoformat(),
         "state": "ready",
+        "plan": expanded_plan,
     }
 
 
@@ -250,6 +338,8 @@ def evaluate_run_outcome(run: dict) -> dict:
     run_id = run["run_id"]
     source_ip = run["source_ip"]
     created_at = run.get("created_at")
+    if created_at and created_at.tzinfo is None:
+        created_at = created_at.replace(tzinfo=timezone.utc)
 
     # Find alerts linked to this run or source in that time window
     alerts = list(
@@ -301,10 +391,15 @@ def get_run_detail(run_id: str):
 
     # Watchdog timeout check
     current_time = now()
+    if current_time.tzinfo is None:
+        current_time = current_time.replace(tzinfo=timezone.utc)
+
     if run.get("state") == "running":
         started = run.get("started_at") or run.get("created_at")
+        if started and started.tzinfo is None:
+            started = started.replace(tzinfo=timezone.utc)
         timeout_sec = run.get("limits", {}).get("timeout_seconds", settings.LAB_MAX_DURATION_SECONDS)
-        if (current_time - started).total_seconds() > timeout_sec:
+        if started and (current_time - started).total_seconds() > timeout_sec:
             db.lab_runs.update_one(
                 {"run_id": run_id},
                 {"$set": {"state": "failed", "ended_at": current_time, "fail_reason": "timeout"}},
@@ -312,7 +407,14 @@ def get_run_detail(run_id: str):
             run["state"] = "failed"
             run["fail_reason"] = "timeout"
 
-    run["outcome"] = evaluate_run_outcome(run)
+    outcome = evaluate_run_outcome(run)
+    run["outcome"] = outcome
+    run["status"] = run.get("state")
+    run["observed_requests"] = run.get("observed", {}).get("requests", 0)
+    run["rules_fired"] = outcome.get("detection", {}).get("rule_ids", [])
+    run["alerts_count"] = len(outcome.get("detection", {}).get("alert_ids", []))
+    run["containment_proposed"] = bool(outcome.get("response", {}).get("blocked", 0) > 0)
+    run["containment_applied"] = bool(outcome.get("response", {}).get("blocked", 0) > 0)
     return run
 
 

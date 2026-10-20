@@ -109,11 +109,17 @@ class OriginGuardMiddleware(BaseHTTPMiddleware):
                 host = request.headers.get("host", "")
                 scheme = "https" if settings.HTTPS else "http"
                 own_origin = f"{scheme}://{host}"
+                norm_origin = origin.replace("localhost", "127.0.0.1")
+                norm_own = own_origin.replace("localhost", "127.0.0.1")
                 vite_dev_origins = {
                     f"{scheme}://localhost:5173",
                     f"{scheme}://127.0.0.1:5173",
                 }
-                if origin != own_origin and origin not in vite_dev_origins:
+                if settings.LAN_IP:
+                    vite_dev_origins.add(f"{scheme}://{settings.LAN_IP}:5173")
+
+                is_vite = origin in vite_dev_origins or norm_origin in {v.replace("localhost", "127.0.0.1") for v in vite_dev_origins}
+                if norm_origin != norm_own and not is_vite:
                     return Response(
                         content='{"error":"origin_rejected"}',
                         status_code=403,
@@ -128,7 +134,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         response = await call_next(request)
         response.headers["Content-Security-Policy"] = (
-            "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"
+            "default-src 'self'; img-src 'self' data:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"
         )
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"

@@ -53,11 +53,13 @@ export default function AuditLogs() {
   const columns = [
     {
       header: "Timestamp",
+      field: "ts",
       accessor: "ts",
       render: (val) => <TimeCell isoTime={val} />,
     },
     {
       header: "Actor",
+      field: "actor",
       accessor: "actor",
       render: (val) => (
         <span className="font-mono text-xs font-semibold text-text bg-raised px-2 py-0.5 rounded border border-border">
@@ -67,6 +69,7 @@ export default function AuditLogs() {
     },
     {
       header: "Action",
+      field: "action",
       accessor: "action",
       render: (val) => (
         <span className="font-mono text-xs text-accent uppercase font-bold tracking-wider">
@@ -76,11 +79,13 @@ export default function AuditLogs() {
     },
     {
       header: "Target",
+      field: "target",
       accessor: "target",
       render: (val) => <span className="font-mono text-xs text-muted">{val || "—"}</span>,
     },
     {
       header: "Outcome",
+      field: "outcome",
       accessor: "outcome",
       render: (val) => (
         <div className="flex items-center gap-1.5 text-xs font-medium">
@@ -100,11 +105,13 @@ export default function AuditLogs() {
     },
     {
       header: "Source IP",
+      field: "source_ip",
       accessor: "source_ip",
       render: (val) => <IpCell ip={val} />,
     },
     {
       header: "Details",
+      field: "detail",
       accessor: "detail",
       render: (val) => {
         if (!val || Object.keys(val).length === 0) return <span className="text-muted text-xs">—</span>;

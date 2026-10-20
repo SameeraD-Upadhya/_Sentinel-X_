@@ -113,7 +113,7 @@ export function ScenarioDetail() {
       setAckModalOpen(true);
       return;
     }
-    executeRun(false);
+    executeRun(true);
   };
 
   const handleConfirmAcknowledgement = () => {

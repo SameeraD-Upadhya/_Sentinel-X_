@@ -120,6 +120,7 @@ export default function Assets() {
   const columns = [
     {
       header: "Asset ID / Name",
+      field: "asset_id",
       accessor: "asset_id",
       render: (val, row) => (
         <div>
@@ -130,6 +131,7 @@ export default function Assets() {
     },
     {
       header: "Kind",
+      field: "kind",
       accessor: "kind",
       render: (val) => (
         <span className="font-mono text-xs uppercase px-2 py-0.5 rounded bg-raised border border-border text-muted">
@@ -139,16 +141,19 @@ export default function Assets() {
     },
     {
       header: "Address / Host",
+      field: "address",
       accessor: "address",
       render: (val) => <span className="font-mono text-xs text-text">{val}</span>,
     },
     {
       header: "Criticality",
+      field: "criticality",
       accessor: "criticality",
       render: (val) => <SeverityChip severity={val} />,
     },
     {
       header: "Created",
+      field: "created_at",
       accessor: "created_at",
       render: (val, row) => (
         <div>
@@ -161,6 +166,7 @@ export default function Assets() {
       ? [
           {
             header: "Actions",
+            field: "actions",
             accessor: "actions",
             render: (_, row) => (
               <div className="flex items-center gap-2">

@@ -181,18 +181,18 @@ def process_lab_request(
                 db.lab_runs.update_one({"run_id": run_id}, {"$inc": {"observed.rejected": 1}})
                 return "rejected_budget", "", {"error": "run_budget_exceeded"}
 
-            # Mark run as running if was ready
-            inc_field = "observed.requests"
+            # Mark run as running if was ready and increment observed counts
+            inc_dict = {"observed.requests": 1}
             if action == "blocked":
-                inc_field = "observed.blocked"
+                inc_dict["observed.blocked"] = 1
             elif action == "rate_limited":
-                inc_field = "observed.rate_limited"
+                inc_dict["observed.rate_limited"] = 1
 
             db.lab_runs.update_one(
                 {"run_id": run_id},
                 {
                     "$set": {"state": "running"},
-                    "$inc": {inc_field: 1},
+                    "$inc": inc_dict,
                 },
             )
     else:

@@ -107,17 +107,18 @@ export function DataTable({
           <thead className="sticky top-0 bg-raised border-b border-border text-muted font-medium z-10">
             <tr>
               {columns.map((col) => {
-                const canSort = col.sortable !== false && col.field;
-                const isSorted = sortField === col.field;
+                const fieldKey = col.field || col.accessor;
+                const canSort = col.sortable !== false && fieldKey;
+                const isSorted = sortField === fieldKey;
 
                 return (
                   <th
-                    key={col.field || col.header}
+                    key={fieldKey || col.header}
                     scope="col"
                     className={`px-4 py-2.5 font-medium select-none ${col.className || ""} ${
                       canSort ? "cursor-pointer hover:text-text" : ""
                     }`}
-                    onClick={() => canSort && handleSort(col.field)}
+                    onClick={() => canSort && handleSort(fieldKey)}
                   >
                     <div className="inline-flex items-center gap-1">
                       <span>{col.header}</span>
@@ -145,7 +146,7 @@ export function DataTable({
               </tr>
             ) : (
               pageData.map((row, idx) => {
-                const rowKey = row[keyField] ?? idx;
+                const rowKey = (keyField && row[keyField]) ?? row.username ?? row.asset_id ?? row.id ?? idx;
                 const isClickable = !!onRowClick;
 
                 return (
@@ -166,10 +167,11 @@ export function DataTable({
                     }`}
                   >
                     {columns.map((col) => {
-                      const value = row[col.field];
+                      const fieldKey = col.field || col.accessor;
+                      const value = fieldKey ? row[fieldKey] : undefined;
                       return (
                         <td
-                          key={col.field || col.header}
+                          key={fieldKey || col.header}
                           className={`px-4 ${pyClass} ${col.cellClassName || ""}`}
                         >
                           {col.render ? col.render(value, row) : (value ?? "—")}

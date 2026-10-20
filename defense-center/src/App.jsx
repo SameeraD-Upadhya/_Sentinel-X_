@@ -6,6 +6,8 @@ import { TimeRangeProvider } from "./context/TimeRangeContext";
 import { RouteGuard } from "./components/layout/RouteGuard";
 import { AppLayout } from "./components/layout/AppLayout";
 
+import { ErrorBoundary } from "./components/common/ErrorBoundary";
+
 // Auth Pages
 import { Setup } from "./pages/auth/Setup";
 import { Login } from "./pages/auth/Login";
@@ -38,69 +40,71 @@ import LegalPage from "./pages/LegalPage";
 
 export default function App() {
   return (
-    <BrowserRouter>
-      <AuthProvider>
-        <TimeRangeProvider>
-          <Routes>
-            {/* Public Auth Routes */}
-            <Route path="/setup" element={<Setup />} />
-            <Route path="/login" element={<Login />} />
+    <ErrorBoundary>
+      <BrowserRouter>
+        <AuthProvider>
+          <TimeRangeProvider>
+            <Routes>
+              {/* Public Auth Routes */}
+              <Route path="/setup" element={<Setup />} />
+              <Route path="/login" element={<Login />} />
 
-            {/* Public Legal Routes */}
-            <Route path="/terms" element={<LegalPage docName="terms" />} />
-            <Route path="/privacy" element={<LegalPage docName="privacy" />} />
+              {/* Public Legal Routes */}
+              <Route path="/terms" element={<LegalPage docName="terms" />} />
+              <Route path="/privacy" element={<LegalPage docName="privacy" />} />
 
-            {/* Printable Incident Report (Protected) */}
-            <Route
-              path="/incidents/:id/report"
-              element={
-                <RouteGuard>
-                  <IncidentReportView />
-                </RouteGuard>
-              }
-            />
-
-            {/* Protected SOC Console Routes */}
-            <Route
-              element={
-                <RouteGuard>
-                  <AppLayout />
-                </RouteGuard>
-              }
-            >
-              <Route path="/" element={<Dashboard />} />
-              <Route path="/events" element={<Events />} />
-              <Route path="/network" element={<Network />} />
-              <Route path="/alerts" element={<Alerts />} />
-              <Route path="/incidents" element={<Incidents />} />
-              <Route path="/incidents/:id" element={<IncidentDetail />} />
-              <Route path="/attack" element={<MitreAttack />} />
-              <Route path="/threat-intel" element={<ThreatIntel />} />
-              <Route path="/graph" element={<AttackGraph />} />
-              <Route path="/analyst" element={<AiAnalyst />} />
-              <Route path="/response" element={<Response />} />
-              <Route path="/rules" element={<Rules />} />
-              <Route path="/assets" element={<Assets />} />
-              <Route path="/audit" element={<AuditLogs />} />
-              <Route path="/settings" element={<Settings />} />
-
-
-              {/* Admin-only route */}
+              {/* Printable Incident Report (Protected) */}
               <Route
-                path="/users"
+                path="/incidents/:id/report"
                 element={
-                  <RouteGuard adminOnly>
-                    <Users />
+                  <RouteGuard>
+                    <IncidentReportView />
                   </RouteGuard>
                 }
               />
-            </Route>
 
-            {/* Fallback */}
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </TimeRangeProvider>
-      </AuthProvider>
-    </BrowserRouter>
+              {/* Protected SOC Console Routes */}
+              <Route
+                element={
+                  <RouteGuard>
+                    <AppLayout />
+                  </RouteGuard>
+                }
+              >
+                <Route path="/" element={<Dashboard />} />
+                <Route path="/events" element={<Events />} />
+                <Route path="/network" element={<Network />} />
+                <Route path="/alerts" element={<Alerts />} />
+                <Route path="/incidents" element={<Incidents />} />
+                <Route path="/incidents/:id" element={<IncidentDetail />} />
+                <Route path="/attack" element={<MitreAttack />} />
+                <Route path="/threat-intel" element={<ThreatIntel />} />
+                <Route path="/graph" element={<AttackGraph />} />
+                <Route path="/analyst" element={<AiAnalyst />} />
+                <Route path="/response" element={<Response />} />
+                <Route path="/rules" element={<Rules />} />
+                <Route path="/assets" element={<Assets />} />
+                <Route path="/audit" element={<AuditLogs />} />
+                <Route path="/settings" element={<Settings />} />
+
+
+                {/* Admin-only route */}
+                <Route
+                  path="/users"
+                  element={
+                    <RouteGuard adminOnly>
+                      <Users />
+                    </RouteGuard>
+                  }
+                />
+              </Route>
+
+              {/* Fallback */}
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </TimeRangeProvider>
+        </AuthProvider>
+      </BrowserRouter>
+    </ErrorBoundary>
   );
 }

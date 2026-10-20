@@ -66,6 +66,9 @@ export const redlabApi = {
   createRun: (payload) => redlabFetch("/redlab/api/runs", { method: "POST", body: payload }),
   updateRun: (runId, payload) => redlabFetch(`/redlab/api/runs/${runId}`, { method: "PATCH", body: payload }),
   cancelRun: (runId) => redlabFetch(`/redlab/api/runs/${runId}/cancel`, { method: "POST" }),
+  // Acknowledgement Gate
+  acknowledge: (payload = { version: "1.0", accepted: true }) =>
+    redlabFetch("/redlab/api/acknowledge", { method: "POST", body: payload }),
 
   // Legal Documents (Terms & Privacy)
   getLegal: (name) => redlabFetch(`/api/legal/${name}`),

@@ -1,7 +1,7 @@
 # Authentication, session management, CSRF, and RBAC per SPEC §5, §11, §13
 import hmac
 import secrets
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from argon2 import PasswordHasher
@@ -13,6 +13,14 @@ from app.config import settings
 from app.database import get_db
 
 hasher = PasswordHasher()
+
+
+def ensure_aware(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt
 
 
 def hash_password(password: str) -> str:
@@ -33,20 +41,20 @@ def get_current_session(request: Request) -> dict:
         raise HTTPException(status_code=401, detail="unauthenticated")
 
     db = get_db()
-    current_time = now()
+    current_time = ensure_aware(now())
     session = db.sessions.find_one({"session_id": session_id})
     if not session:
         raise HTTPException(status_code=401, detail="invalid_session")
 
     # Check absolute expiry
-    created_at = session.get("created_at")
+    created_at = ensure_aware(session.get("created_at"))
     abs_limit = timedelta(hours=settings.SESSION_ABSOLUTE_HOURS)
     if not created_at or (current_time - created_at) > abs_limit:
         db.sessions.delete_one({"session_id": session_id})
         raise HTTPException(status_code=401, detail="session_expired_absolute")
 
     # Check idle expiry
-    last_seen = session.get("last_seen")
+    last_seen = ensure_aware(session.get("last_seen"))
     idle_limit = timedelta(minutes=settings.SESSION_IDLE_MINUTES)
     if not last_seen or (current_time - last_seen) > idle_limit:
         db.sessions.delete_one({"session_id": session_id})

@@ -63,7 +63,7 @@ class GateMiddleware(BaseHTTPMiddleware):
             )
 
         # 3. Header limits: max 512 chars per header value
-        for name, value in request.headers.items():
+        for _, value in request.headers.items():
             if len(value) > 512:
                 return Response(
                     content='{"error":"header_or_path_too_large"}',

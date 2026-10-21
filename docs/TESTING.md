@@ -18,14 +18,18 @@ venv\Scripts\pytest.exe -v
 
 | Test Module | Tests | Status | Core Assertions Verified |
 | :--- | :--- | :--- | :--- |
-| `tests/test_phase0.py` | 4 | **PASS** | Mongo connection, health endpoints, environment configuration |
-| `tests/test_phase1.py` | 32 | **PASS** | Rule threshold -1, threshold, +1; pure rule functions; 16 scenario alignment tests; sliding windows |
-| `tests/test_phase2.py` | 10 | **PASS** | Ingestion pipeline, fingerprint aggregation, deduplication, 20 requests -> 1 alert/incident, containment 403, TTL expiry, whoami bypass |
-| `tests/test_phase5.py` | 6 | **PASS** | STIX v20.0 technique lookup, deterministic SVG attack graph, AI Analyst citations, JSON/Markdown incident report export |
-| `tests/test_purge.py` | 2 | **PASS** | Retention policy, dry-run mode, `--include-audit`, open incident preservation, audit log row creation |
+| `tests/test_phase0.py` | 6 | **PASS** | Mongo connection, health endpoints, environment configuration, unique indexes, 503 on Mongo down |
+| `tests/test_phase1.py` | 32 | **PASS** | Rule thresholds (-1, threshold, +1), pure rule functions, 16 scenario alignments, sliding windows, kill-switch |
+| `tests/test_phase2.py` | 17 | **PASS** | Auth setup/login/lockout, session expiry, CSRF, RBAC, telemetry/incident lifecycle, containment 403, clear/reset |
+| `tests/test_phase3.py` | 7 | **PASS** | Health under burst, boot_id monotonicity, generation reset refresh, SSE rate limit coalescing, multi-category |
+| `tests/test_phase4.py` | 10 | **PASS** | Admin protection, password revocation, asset constraints, CIDR containment, rate limit 10s counter, clear scoping |
+| `tests/test_phase5.py` | 6 | **PASS** | STIX v20.0 techniques, deterministic SVG attack graph, AI Analyst citations, JSON/Markdown export under 1MB |
+| `tests/test_phase6.py` | 5 | **PASS** | POST body marker detection without password storage, bounded payload size enforcement, minute-bucket incident linking |
+| `tests/test_purge.py` | 2 | **PASS** | Retention policy, dry-run mode, `--include-audit`, open incident preservation, audit log creation |
 | `tests/test_risk.py` | 4 | **PASS** | Deterministic risk scoring formula, category weights, multi-stage multiplier, bounded scores (0-100) |
 | `tests/test_high_volume.py` | 1 | **PASS** | High-volume stress test: 2,000 inert requests, exact counting, bounded groups/alerts |
-| **Total** | **59** | **100% PASS** | Zero failures, zero skips (1m 19s total runtime) |
+| `tests/test_demo_e2e.py` | 1 | **PASS** | Full demonstration workflow: setup, campaign run, incident, containment proposal & approval, 403 block, scoped clear, clean slate run |
+| **Total** | **91** | **100% PASS** | Zero failures, zero skips (1m 11s total runtime) |
 
 ---
 
@@ -146,7 +150,7 @@ cd defense-center
 npm test -- --run
 npm run build
 ```
-- **SSE Client & Deduplication Tests**: Passed
+- **SSE Client & Deduplication Tests**: 9/9 passed (`src/__tests__/stream_and_api.test.js`)
 - **Production Bundle**: Clean build to `dist/` (zero warnings, zero errors)
 
 ### REDLAB Simulator (`redlab/`)
@@ -155,6 +159,17 @@ cd redlab
 npm test -- --run
 npm run build
 ```
-- **Terminal Grammar Parser**: 12/12 commands parsed strictly (`help`, `list`, `show`, `target`, `configure`, `run`, `status`, `history`, `stop`)
+- **Terminal Grammar & Runner Tests**: 8/8 passed (`src/__tests__/terminal_and_runner.test.js`)
 - **Safety Gate**: Rejects invalid targets, non-RFC1918 hosts, and shell injections
-- **Production Bundle**: Clean build to `dist/`
+- **Production Bundle**: Clean build to `dist/` (zero warnings, zero errors)
+
+---
+
+## 7. Full-Stack Automated Test Summary
+
+| Layer | Framework / Tool | Tests | Status |
+| :--- | :--- | :--- | :--- |
+| **Backend API, Detection, Auth, Admin** | `pytest` | 91 | 91/91 PASS (100%) |
+| **Defense Center UI & SSE Stream** | `vitest` | 9 | 9/9 PASS (100%) |
+| **REDLAB Simulator & Runner** | `vitest` | 8 | 8/8 PASS (100%) |
+| **Total Automated Tests** | — | **108** | **108/108 PASS (100%)** |

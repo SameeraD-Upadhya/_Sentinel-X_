@@ -1,4 +1,5 @@
-# Lab control, kill switch, allowlist, Clear, and Reset per SPEC §10, §13
+import ipaddress
+import threading
 import time
 from typing import Any
 
@@ -12,6 +13,26 @@ from app.database import get_db
 from app.realtime import hub
 
 router = APIRouter(prefix="/api/lab-control", tags=["lab-control"])
+
+_in_flight_lock = threading.Lock()
+_in_flight_count = 0
+
+
+def inc_in_flight():
+    global _in_flight_count
+    with _in_flight_lock:
+        _in_flight_count += 1
+
+
+def dec_in_flight():
+    global _in_flight_count
+    with _in_flight_lock:
+        _in_flight_count = max(0, _in_flight_count - 1)
+
+
+def get_in_flight() -> int:
+    with _in_flight_lock:
+        return _in_flight_count
 
 
 class AllowlistPayload(BaseModel):
@@ -112,7 +133,20 @@ def update_allowlist(
     db = get_db()
     source_ip = request.state.source_ip if hasattr(request.state, "source_ip") else request.client.host
 
-    cleaned = [str(ip).strip() for ip in payload.allowlist if str(ip).strip()]
+    cleaned = []
+    for item in payload.allowlist:
+        raw = str(item).strip()
+        if not raw:
+            continue
+        try:
+            if "/" in raw:
+                ipaddress.ip_network(raw, strict=False)
+            else:
+                ipaddress.ip_address(raw)
+            cleaned.append(raw)
+        except ValueError:
+            raise HTTPException(status_code=422, detail=f"invalid_ip_or_cidr: {raw}")
+
     db.settings.update_one({"_id": "lab"}, {"$set": {"allowlist": cleaned}}, upsert=True)
 
     log_audit_event(
@@ -135,6 +169,28 @@ def _build_scope_filter(scope: str) -> dict:
     raise HTTPException(status_code=400, detail="invalid_scope")
 
 
+def _partition_run_incidents(db, run_id: str) -> tuple[set[str], list[str]]:
+    """Partition incidents affected by run_id into exclusive vs multi-run incidents."""
+    run_events = list(db.events.find({"run_id": run_id}, {"_id": 1, "incident_id": 1}))
+    cand_inc_ids = {e["incident_id"] for e in run_events if e.get("incident_id")}
+    cand_inc_ids.update(db.incidents.distinct("incident_id", {"run_ids": run_id}))
+
+    exclusive_incident_ids = set()
+    multi_run_incident_ids = []
+
+    for inc_id in cand_inc_ids:
+        other_events = db.events.count_documents({"incident_id": inc_id, "run_id": {"$ne": run_id}})
+        inc = db.incidents.find_one({"incident_id": inc_id})
+        other_runs = [r for r in inc.get("run_ids", []) if r != run_id] if inc else []
+
+        if other_events == 0 and not other_runs:
+            exclusive_incident_ids.add(inc_id)
+        else:
+            multi_run_incident_ids.append(inc_id)
+
+    return exclusive_incident_ids, multi_run_incident_ids
+
+
 @router.post("/clear/preview")
 def preview_clear(
     payload: ClearPreviewPayload,
@@ -142,7 +198,7 @@ def preview_clear(
 ):
     db = get_db()
     scope = payload.scope
-    filt = _build_scope_filter(scope)
+    _build_scope_filter(scope)
 
     if scope == "all":
         counts = {
@@ -155,24 +211,33 @@ def preview_clear(
             "response_actions": db.response_actions.count_documents({}),
             "blocked_sources": db.blocked_sources.count_documents({}),
         }
+        return {
+            "scope": scope,
+            "counts": counts,
+            "total": sum(counts.values()),
+        }
     else:
         run_id = scope[4:]
+        exclusive_inc_ids, multi_run_inc_ids = _partition_run_incidents(db, run_id)
+        run_doc = db.lab_runs.find_one({"run_id": run_id})
+        source_ip = run_doc.get("source_ip") if run_doc else None
+
         counts = {
             "events": db.events.count_documents({"run_id": run_id}),
-            "detection_windows": 0,
-            "alerts": db.alerts.count_documents({"run_ids": run_id}),
-            "incidents": db.incidents.count_documents({"run_ids": run_id}),
-            "incident_logs": 0,
+            "detection_windows": db.detection_windows.count_documents({"source_ip": source_ip}) if source_ip else 0,
+            "alerts": db.alerts.count_documents({"incident_id": {"$in": list(exclusive_inc_ids)}}),
+            "incidents": len(exclusive_inc_ids),
+            "incident_logs": db.incident_logs.count_documents({"incident_id": {"$in": list(exclusive_inc_ids)}}),
             "lab_runs": db.lab_runs.count_documents({"run_id": run_id}),
             "response_actions": 0,
             "blocked_sources": 0,
         }
-
-    return {
-        "scope": scope,
-        "counts": counts,
-        "total": sum(counts.values()),
-    }
+        return {
+            "scope": scope,
+            "counts": counts,
+            "total": sum(counts.values()),
+            "retained_multi_run_incidents": multi_run_inc_ids,
+        }
 
 
 @router.post("/clear")
@@ -189,11 +254,21 @@ def execute_clear(
     db = get_db()
     source_ip = request.state.source_ip if hasattr(request.state, "source_ip") else request.client.host
     scope = payload.scope
-    filt = _build_scope_filter(scope)
+    _build_scope_filter(scope)
 
-    # 1. Temporarily pause lab
+    # 1. Record previous lab_enabled state
+    lab_doc = db.settings.find_one({"_id": "lab"}) or {}
+    prev_lab_enabled = lab_doc.get("lab_enabled", True)
+
+    # Temporarily pause lab
     db.settings.update_one({"_id": "lab"}, {"$set": {"lab_enabled": False}}, upsert=True)
-    time.sleep(0.05)  # brief drain for in-flight requests
+
+    # Poll in-flight count up to 5s until 0
+    drain_start = time.monotonic()
+    while time.monotonic() - drain_start < 5.0:
+        if get_in_flight() == 0:
+            break
+        time.sleep(0.05)
 
     deleted_counts = {}
     target_collections = [
@@ -207,37 +282,99 @@ def execute_clear(
         "blocked_sources",
     ]
 
+    verified = False
+    retained_multi_run_incidents = []
+
     try:
         if scope == "all":
             for coll_name in target_collections:
                 res = getattr(db, coll_name).delete_many({})
                 deleted_counts[coll_name] = res.deleted_count
-        else:
-            run_id = scope[4:]
-            deleted_counts["events"] = db.events.delete_many({"run_id": run_id}).deleted_count
-            deleted_counts["lab_runs"] = db.lab_runs.delete_many({"run_id": run_id}).deleted_count
-            deleted_counts["detection_windows"] = 0
-            deleted_counts["alerts"] = db.alerts.delete_many({"run_ids": run_id}).deleted_count
-            deleted_counts["incidents"] = db.incidents.delete_many({"run_ids": run_id}).deleted_count
-            deleted_counts["incident_logs"] = 0
-            deleted_counts["response_actions"] = 0
-            deleted_counts["blocked_sources"] = 0
 
-        # 2. Verify recount in scope
-        if scope == "all":
+            # Verify recount in scope (all)
             for coll_name in target_collections:
                 rem = getattr(db, coll_name).count_documents({})
                 if rem > 0:
                     raise RuntimeError(f"Clear verification failed: {coll_name} has {rem} remaining docs")
+        else:
+            run_id = scope[4:]
+            exclusive_inc_ids, multi_run_inc_ids = _partition_run_incidents(db, run_id)
+            retained_multi_run_incidents = multi_run_inc_ids
+
+            # Multi-run incidents: pull this run_id, do not delete incident
+            if multi_run_inc_ids:
+                db.incidents.update_many(
+                    {"incident_id": {"$in": multi_run_inc_ids}},
+                    {"$pull": {"run_ids": run_id}},
+                )
+
+            run_doc = db.lab_runs.find_one({"run_id": run_id})
+            run_source_ip = run_doc.get("source_ip") if run_doc else None
+
+            deleted_counts["events"] = db.events.delete_many({"run_id": run_id}).deleted_count
+            deleted_counts["lab_runs"] = db.lab_runs.delete_many({"run_id": run_id}).deleted_count
+            if run_source_ip:
+                deleted_counts["detection_windows"] = db.detection_windows.delete_many({"source_ip": run_source_ip}).deleted_count
+            else:
+                deleted_counts["detection_windows"] = 0
+
+            if exclusive_inc_ids:
+                excl_list = list(exclusive_inc_ids)
+                deleted_counts["alerts"] = db.alerts.delete_many({"incident_id": {"$in": excl_list}}).deleted_count
+                deleted_counts["incidents"] = db.incidents.delete_many({"incident_id": {"$in": excl_list}}).deleted_count
+                deleted_counts["incident_logs"] = db.incident_logs.delete_many({"incident_id": {"$in": excl_list}}).deleted_count
+            else:
+                deleted_counts["alerts"] = 0
+                deleted_counts["incidents"] = 0
+                deleted_counts["incident_logs"] = 0
+
+            deleted_counts["response_actions"] = 0
+            deleted_counts["blocked_sources"] = 0
+
+            # Verify recount for run scope:
+            rem_events = db.events.count_documents({"run_id": run_id})
+            if rem_events > 0:
+                raise RuntimeError(f"Clear verification failed: events has {rem_events} remaining docs for run {run_id}")
+            rem_runs = db.lab_runs.count_documents({"run_id": run_id})
+            if rem_runs > 0:
+                raise RuntimeError(f"Clear verification failed: lab_runs has {rem_runs} remaining docs for run {run_id}")
+            if exclusive_inc_ids:
+                rem_inc = db.incidents.count_documents({"incident_id": {"$in": list(exclusive_inc_ids)}})
+                if rem_inc > 0:
+                    raise RuntimeError(f"Clear verification failed: incidents has {rem_inc} remaining docs")
+                rem_alerts = db.alerts.count_documents({"incident_id": {"$in": list(exclusive_inc_ids)}})
+                if rem_alerts > 0:
+                    raise RuntimeError(f"Clear verification failed: alerts has {rem_alerts} remaining docs")
+                rem_logs = db.incident_logs.count_documents({"incident_id": {"$in": list(exclusive_inc_ids)}})
+                if rem_logs > 0:
+                    raise RuntimeError(f"Clear verification failed: incident_logs has {rem_logs} remaining docs")
+
+        verified = True
 
         # 3. Bump generation
         db.settings.update_one({"_id": "lab"}, {"$inc": {"generation": 1}}, upsert=True)
         updated_lab = db.settings.find_one({"_id": "lab"}) or {}
         new_gen = updated_lab.get("generation", 1)
 
+    except Exception as exc:
+        # Verification or deletion failed! Leave disabled, log audit failure
+        db.settings.update_one({"_id": "lab"}, {"$set": {"lab_enabled": False}}, upsert=True)
+        log_audit_event(
+            actor=user["username"],
+            action="clear_lab_activity",
+            target="system",
+            outcome="failure",
+            detail={"scope": scope, "error": str(exc)},
+            source_ip=source_ip,
+        )
+        raise HTTPException(
+            status_code=500,
+            detail={"error": "clear_failed", "message": str(exc)},
+        )
     finally:
-        # Restore lab_enabled
-        db.settings.update_one({"_id": "lab"}, {"$set": {"lab_enabled": True}}, upsert=True)
+        # Restore the previous lab_enabled ONLY IF verification succeeded
+        if verified:
+            db.settings.update_one({"_id": "lab"}, {"$set": {"lab_enabled": prev_lab_enabled}}, upsert=True)
 
     # 4. Audit
     log_audit_event(
@@ -250,6 +387,7 @@ def execute_clear(
             "deleted_counts": deleted_counts,
             "generation": new_gen,
             "result": "verified_zero",
+            "retained_multi_run_incidents": retained_multi_run_incidents,
         },
         source_ip=source_ip,
     )
@@ -263,6 +401,7 @@ def execute_clear(
         "deleted_counts": deleted_counts,
         "generation": new_gen,
         "verified_zero": True,
+        "retained_multi_run_incidents": retained_multi_run_incidents,
     }
 
 

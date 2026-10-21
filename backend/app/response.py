@@ -1,4 +1,5 @@
 # Response actions, containment, and verification per SPEC §10
+import ipaddress
 import secrets
 from datetime import timedelta
 from typing import Any
@@ -9,11 +10,55 @@ from app.database import get_db
 
 
 def is_ip_allowlisted(source_ip: str) -> bool:
-    """Check if IP is in the lab allowlist."""
+    """Check if IP is in the lab allowlist (supports exact IP and CIDR)."""
     db = get_db()
     lab_settings = db.settings.find_one({"_id": "lab"}) or {}
     allowlist = lab_settings.get("allowlist", [])
-    return source_ip in allowlist
+    try:
+        src = ipaddress.ip_address(source_ip)
+    except ValueError:
+        return False
+
+    for entry in allowlist:
+        entry = str(entry).strip()
+        if not entry:
+            continue
+        try:
+            if "/" in entry:
+                net = ipaddress.ip_network(entry, strict=False)
+                if src in net:
+                    return True
+            else:
+                if src == ipaddress.ip_address(entry):
+                    return True
+        except ValueError:
+            continue
+    return False
+
+
+def expire_stale_actions(current_time=None) -> None:
+    """Mark applied and verified actions as expired once their TTL expires_at passes."""
+    db = get_db()
+    current_time = current_time or now()
+    stale = list(db.response_actions.find({
+        "state": {"$in": ["applied", "verified"]},
+        "expires_at": {"$lte": current_time},
+    }))
+    for act in stale:
+        history_entry = {
+            "ts": current_time,
+            "state": "expired",
+            "actor": "system",
+            "note": "Block expired by TTL",
+        }
+        db.response_actions.update_one(
+            {"action_id": act["action_id"]},
+            {
+                "$set": {"state": "expired"},
+                "$push": {"history": {"$each": [history_entry], "$slice": -20}},
+            },
+        )
+    db.blocked_sources.delete_many({"expires_at": {"$lte": current_time}})
 
 
 def propose_containment_action(
@@ -23,10 +68,23 @@ def propose_containment_action(
     proposed_by: str = "system",
 ) -> dict | None:
     """Create a proposed containment action for high or critical incidents."""
+    current_time = now()
+    expire_stale_actions(current_time)
+
     if is_ip_allowlisted(source_ip):
         return None
 
     db = get_db()
+    inc = db.incidents.find_one({"incident_id": incident_id})
+    if not inc:
+        raise ValueError("incident_not_found")
+    if inc.get("source_ip") != source_ip:
+        raise ValueError("source_ip_mismatch")
+    if inc.get("status") in ("resolved", "closed"):
+        return None
+
+    actual_score = inc.get("risk_score", risk_score)
+
     # Check if an active or proposed action already exists
     existing = db.response_actions.find_one({
         "source_ip": source_ip,
@@ -35,12 +93,10 @@ def propose_containment_action(
     if existing:
         return existing
 
-    current_time = now()
     action_id = f"ACT-{secrets.token_hex(4).upper()}"
     action_type = "block_source"
 
     # Fetch incident evidence
-    inc = db.incidents.find_one({"incident_id": incident_id}) or {}
     evidence_events = list(db.events.find({"incident_id": incident_id}, {"_id": 1}).limit(10))
     evidence_ids = [e["_id"] for e in evidence_events]
 
@@ -53,9 +109,10 @@ def propose_containment_action(
         "state": "proposed",
         "proposed_by": proposed_by,
         "approved_by": None,
-        "reason": f"Automated recommendation: risk score {risk_score} reached containment threshold",
+        "reason": f"Automated recommendation: risk score {actual_score} reached containment threshold",
         "evidence_event_ids": evidence_ids,
         "ttl_seconds": settings.BLOCK_TTL_SECONDS,
+        "created_at": current_time,
         "expires_at": None,
         "applied_at": None,
         "verified_at": None,
@@ -84,6 +141,10 @@ def apply_action(action_id: str, approved_by: str = "analyst", actor: str = "ana
     action = db.response_actions.find_one({"action_id": action_id})
     if not action:
         raise ValueError("action_not_found")
+
+    # BUG-009: State guard: only allow approval from 'proposed'
+    if action.get("state") != "proposed":
+        raise ValueError("action_not_proposed")
 
     source_ip = action["source_ip"]
     if is_ip_allowlisted(source_ip):
@@ -130,11 +191,11 @@ def apply_action(action_id: str, approved_by: str = "analyst", actor: str = "ana
         },
     )
 
-    # Update incident state to contained
+    # Update incident state to contained only if currently open or investigating
     inc_id = action.get("incident_id")
     if inc_id:
         db.incidents.update_one(
-            {"incident_id": inc_id},
+            {"incident_id": inc_id, "status": {"$in": ["open", "investigating"]}},
             {"$set": {"status": "contained", "response_state": "applied"}},
         )
 

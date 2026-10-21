@@ -48,23 +48,47 @@ def check_containment(source_ip: str) -> tuple[str, dict | None]:
       - ("blocked", {until: ...})
       - ("rate_limited", {retry_after: 10})
     """
+    from app.response import expire_stale_actions, is_ip_allowlisted
+
+    if is_ip_allowlisted(source_ip):
+        return "allowed", None
+
     db = get_db()
     current_time = now()
-
-    # Allowlist check from settings doc
-    lab_settings = db.settings.find_one({"_id": "lab"}) or {}
-    allowlist = lab_settings.get("allowlist", [])
-    if source_ip in allowlist:
-        return "allowed", None
 
     # Blocked sources check
     block = db.blocked_sources.find_one({"source_ip": source_ip})
     if block:
         expires_at = block.get("expires_at")
+        if expires_at and expires_at <= current_time:
+            expire_stale_actions(current_time)
+            return "allowed", None
+
         if expires_at and expires_at > current_time:
             if block.get("kind") == "rate_limit":
-                # Rate limit action
-                return "rate_limited", {"retry_after": 10}
+                current_sec = int(current_time.timestamp())
+                min_sec = current_sec - 10
+                pipeline = [
+                    {
+                        "$match": {
+                            "source_ip": source_ip,
+                            "category": "request_rate",
+                            "bucket": {"$gte": min_sec},
+                        }
+                    },
+                    {
+                        "$group": {
+                            "_id": None,
+                            "total": {"$sum": "$count"},
+                        }
+                    },
+                ]
+                res = list(db.detection_windows.aggregate(pipeline))
+                recent_requests = res[0]["total"] if res else 0
+                if recent_requests >= settings.RATE_LIMIT_PER_10S:
+                    return "rate_limited", {"retry_after": 10}
+                return "allowed", None
+
             return "blocked", {"until": expires_at.isoformat()}
 
     return "allowed", None

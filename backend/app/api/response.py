@@ -10,6 +10,7 @@ from app.database import get_db
 from app.realtime import hub
 from app.response import (
     apply_action,
+    expire_stale_actions,
     extend_block,
     propose_containment_action,
     reject_action,
@@ -36,6 +37,7 @@ class ExtendBlockPayload(BaseModel):
 
 @router.get("/actions")
 def list_response_actions(user: dict = Depends(require_analyst)):
+    expire_stale_actions()
     db = get_db()
     actions = list(db.response_actions.find({}, {"_id": 0}).sort("created_at", -1))
     return {"actions": actions}
@@ -48,10 +50,19 @@ def create_response_action(
     user: dict = Depends(require_analyst),
     _csrf: None = Depends(verify_csrf),
 ):
+    db = get_db()
+    incident = db.incidents.find_one({"incident_id": payload.incident_id})
+    if not incident:
+        raise HTTPException(status_code=404, detail="incident_not_found")
+
+    if incident.get("source_ip") and incident.get("source_ip") != payload.source_ip:
+        raise HTTPException(status_code=400, detail="source_ip_mismatch")
+
+    risk_score = incident.get("risk_score", 75)
     action = propose_containment_action(
         incident_id=payload.incident_id,
         source_ip=payload.source_ip,
-        risk_score=75,
+        risk_score=risk_score,
         proposed_by=user["username"],
     )
     if not action:
@@ -76,7 +87,10 @@ def approve_response_action(
         hub.publish("block", {"source_ip": clean.get("source_ip"), "action": "blocked"})
         return clean
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        err_msg = str(e)
+        if err_msg == "action_not_proposed":
+            raise HTTPException(status_code=409, detail=err_msg)
+        raise HTTPException(status_code=400, detail=err_msg)
 
 
 @router.post("/actions/{action_id}/reject")
@@ -99,8 +113,9 @@ def reject_response_action(
 
 @router.get("/blocks")
 def list_active_blocks(user: dict = Depends(require_analyst)):
-    db = get_db()
     current_time = now()
+    expire_stale_actions(current_time)
+    db = get_db()
     blocks = list(
         db.blocked_sources.find(
             {"expires_at": {"$gt": current_time}},

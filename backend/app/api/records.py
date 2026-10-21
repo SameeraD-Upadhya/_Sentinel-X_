@@ -134,6 +134,10 @@ def delete_asset(
     if not asset:
         raise HTTPException(status_code=404, detail="asset_not_found")
 
+    # Check if asset is referenced by incidents per BUG-033
+    if db.incidents.count_documents({"asset_id": asset_id}) > 0:
+        raise HTTPException(status_code=409, detail="asset_referenced_by_incidents")
+
     db.assets.delete_one({"asset_id": asset_id})
     log_audit_event(
         actor=user["username"],
@@ -238,6 +242,11 @@ def update_user(
     if payload.role is not None:
         if payload.role not in ("admin", "analyst"):
             raise HTTPException(status_code=400, detail="invalid_role")
+        # Prevent demoting the last active admin per BUG-014
+        if payload.role != "admin" and target_user.get("role") == "admin" and target_user.get("active", True):
+            admin_count = db.users.count_documents({"role": "admin", "active": True})
+            if admin_count <= 1:
+                raise HTTPException(status_code=400, detail="cannot_demote_last_active_admin")
         updates["role"] = payload.role
 
     if payload.active is not None:
@@ -252,6 +261,8 @@ def update_user(
         if len(payload.password) < 12:
             raise HTTPException(status_code=400, detail="password_minimum_12_chars_required")
         updates["password_hash"] = hash_password(payload.password)
+        # BUG-033: Revoke all existing sessions for this user on password change
+        db.sessions.delete_many({"user_id": username})
 
     if updates:
         db.users.update_one({"username": username}, {"$set": updates})

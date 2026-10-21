@@ -388,6 +388,13 @@ def test_telemetry_alerts_and_incident_lifecycle():
 
 def test_containment_verification_and_allowlist():
     admin_csrf, admin_cookie = helper_setup_admin("contain_admin", "ContainAdminPass123!")
+    db = get_db()
+    db.incidents.insert_one({
+        "incident_id": "INC-TEST",
+        "source_ip": "testclient",
+        "status": "investigating",
+        "risk_score": 80,
+    })
 
     # Propose an action for source IP testclient
     r = client.post(

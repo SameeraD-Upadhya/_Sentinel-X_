@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     LAB_MAX_DURATION_SECONDS: int = 120
     LAB_COOLDOWN_SECONDS: int = 10
     LAB_MAX_PAYLOAD_BYTES: int = 16384
+    LAB_ASSET_ID: str = "asset-lab-decoy"
 
     EVENT_SAMPLE_LIMIT: int = 10
     MAX_INCIDENT_LOG_ENTRIES: int = 50

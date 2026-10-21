@@ -89,7 +89,7 @@ def get_or_create_open_incident(source_ip: str, run_id: str | None = None) -> di
             "rule_ids": [],
             "run_ids": [run_id] if run_id else [],
             "technique_ids": [],
-            "asset_id": "asset-lab-decoy",
+            "asset_id": settings.LAB_ASSET_ID,
             "first_seen": current_time,
             "last_seen": current_time,
             "occurrence_total": 1,

@@ -34,63 +34,69 @@ def format_lab_response(
 
     and attach X-Lab-Event header.
     """
-    raw_path = request.url.path
-    query = str(request.url.query)
-    method = request.method
+    from app.labctl import dec_in_flight, inc_in_flight
 
-    action, fingerprint, detail = process_lab_request(
-        request=request,
-        raw_path=raw_path,
-        method=method,
-        status_code=status_code,
-        username=username,
-        item_id=item_id,
-        raw_query=query,
-    )
+    inc_in_flight()
+    try:
+        raw_path = request.url.path
+        query = str(request.url.query)
+        method = request.method
 
-    # Check for run rejection
-    if action == "rejected_cancelled":
-        return Response(
-            content='{"error":"run_cancelled"}',
-            status_code=409,
-            media_type="application/json",
-            headers={"X-Lab-Event": fingerprint} if fingerprint else {},
-        )
-    if action == "rejected_budget":
-        return Response(
-            content='{"error":"run_budget_exceeded"}',
-            status_code=409,
-            media_type="application/json",
-            headers={"X-Lab-Event": fingerprint} if fingerprint else {},
+        action, fingerprint, detail = process_lab_request(
+            request=request,
+            raw_path=raw_path,
+            method=method,
+            status_code=status_code,
+            username=username,
+            item_id=item_id,
+            raw_query=query,
         )
 
-    # Check containment response
-    if action == "blocked":
-        until = detail.get("until", "") if detail else ""
-        return Response(
-            content=f'{{"blocked":true,"until":"{until}"}}',
-            status_code=403,
-            media_type="application/json",
-            headers={"X-Lab-Event": fingerprint},
-        )
-    if action == "rate_limited":
-        return Response(
-            content='{"error":"rate_limited"}',
-            status_code=429,
-            media_type="application/json",
-            headers={"Retry-After": "10", "X-Lab-Event": fingerprint},
-        )
+        # Check for run rejection
+        if action == "rejected_cancelled":
+            return Response(
+                content='{"error":"run_cancelled"}',
+                status_code=409,
+                media_type="application/json",
+                headers={"X-Lab-Event": fingerprint} if fingerprint else {},
+            )
+        if action == "rejected_budget":
+            return Response(
+                content='{"error":"run_budget_exceeded"}',
+                status_code=409,
+                media_type="application/json",
+                headers={"X-Lab-Event": fingerprint} if fingerprint else {},
+            )
 
-    # Normal response with X-Lab-Event header
-    import json
-    body_bytes = json.dumps(content) if isinstance(content, dict) else content
-    headers = {"X-Lab-Event": fingerprint} if fingerprint else {}
-    return Response(
-        content=body_bytes,
-        status_code=status_code,
-        media_type="application/json",
-        headers=headers,
-    )
+        # Check containment response
+        if action == "blocked":
+            until = detail.get("until", "") if detail else ""
+            return Response(
+                content=f'{{"blocked":true,"until":"{until}"}}',
+                status_code=403,
+                media_type="application/json",
+                headers={"X-Lab-Event": fingerprint},
+            )
+        if action == "rate_limited":
+            return Response(
+                content='{"error":"rate_limited"}',
+                status_code=429,
+                media_type="application/json",
+                headers={"Retry-After": "10", "X-Lab-Event": fingerprint},
+            )
+
+        # Normal response with X-Lab-Event header
+        import json
+        body_bytes = json.dumps(content) if isinstance(content, dict) else content
+        headers = {"X-Lab-Event": fingerprint} if fingerprint else {}
+        return Response(
+            content=body_bytes,
+            status_code=status_code,
+            media_type="application/json",
+            headers=headers,
+        )
+    finally:
+        dec_in_flight()
 
 
 # --- Public / Exempt Endpoints ---

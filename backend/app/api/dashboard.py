@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Query
 
 from app.auth import get_current_user
 from app.clock import now
+from app.config import settings
 from app.database import get_db
 from app.risk import compute_effective_risk
 
@@ -26,12 +27,12 @@ def parse_time_range(range_str: str):
 
 @router.get("")
 def get_dashboard_data(
-    range: str = Query("24h", pattern="^(15m|1h|24h|7d)$"),
+    time_range: str = Query("24h", alias="range", pattern="^(15m|1h|24h|7d)$"),
     user: dict = Depends(get_current_user),
 ):
     db = get_db()
     current_time = now()
-    start_time = parse_time_range(range)
+    start_time = parse_time_range(time_range)
 
     # 1. KPI: Occurrences and Groups
     ev_pipeline = [
@@ -53,11 +54,12 @@ def get_dashboard_data(
     high_alerts = db.alerts.count_documents({"status": "new", "severity": "high", "last_seen": {"$gte": start_time}})
     total_open_alerts = db.alerts.count_documents({"status": "new", "last_seen": {"$gte": start_time}})
 
-    # 3. KPI: Open Incidents
-    open_incidents_count = db.incidents.count_documents({
-        "status": {"$in": ["open", "investigating"]},
+    # 3. Unified Active Incident Definition (open, investigating, contained) per BUG-012
+    active_incidents_filter = {
+        "status": {"$in": ["open", "investigating", "contained"]},
         "last_seen": {"$gte": start_time},
-    })
+    }
+    open_incidents_count = db.incidents.count_documents(active_incidents_filter)
 
     # 4. KPI: Active Blocks
     active_blocks_count = db.blocked_sources.count_documents({
@@ -80,12 +82,12 @@ def get_dashboard_data(
         p95_idx = int(0.95 * n_samples)
         p95_lat = latencies[min(p95_idx, n_samples - 1)]
 
-    # 6. Incident Queue ordered by effective risk
+    # 6. Incident Queue ordered by risk in the query per BUG-012
     raw_incidents = list(
         db.incidents.find(
-            {"status": {"$in": ["open", "investigating", "contained"]}},
+            active_incidents_filter,
             {"_id": 0},
-        ).sort("last_seen", -1).limit(20)
+        ).sort([("risk_score", -1), ("last_seen", -1)])
     )
     incident_queue = []
     for inc in raw_incidents:
@@ -99,7 +101,83 @@ def get_dashboard_data(
         incident_queue.append(inc)
     incident_queue.sort(key=lambda x: x["risk_effective"], reverse=True)
 
-    # 7. Top Rules
+    # 7. Volume and Risk Trend calculation over time buckets per SPEC §14 & BUG-012
+    if time_range == "15m":
+        bucket_count = 15
+        bucket_seconds = 60
+        time_format = "%H:%M"
+    elif time_range == "1h":
+        bucket_count = 12
+        bucket_seconds = 300
+        time_format = "%H:%M"
+    elif time_range == "7d":
+        bucket_count = 14
+        bucket_seconds = 43200
+        time_format = "%m-%d %H:%M"
+    else:  # 24h
+        bucket_count = 24
+        bucket_seconds = 3600
+        time_format = "%H:%M"
+
+    volume = []
+    for i in range(bucket_count):
+        b_start = start_time + timedelta(seconds=i * bucket_seconds)
+        volume.append({
+            "time": b_start.strftime(time_format),
+            "low": 0,
+            "medium": 0,
+            "high": 0,
+            "critical": 0,
+            "total": 0,
+        })
+
+    events_in_range = list(db.events.find(
+        {"last_seen": {"$gte": start_time}},
+        {"last_seen": 1, "severity": 1, "occurrence_count": 1},
+    ))
+    for ev in events_in_range:
+        ev_time = ev.get("last_seen")
+        if not ev_time:
+            continue
+        delta_sec = (ev_time - start_time).total_seconds()
+        if 0 <= delta_sec < (bucket_count * bucket_seconds):
+            idx = min(int(delta_sec // bucket_seconds), bucket_count - 1)
+            sev = (ev.get("severity") or "low").lower()
+            cnt = ev.get("occurrence_count", 1)
+            if sev in ("critical", "high", "medium", "low"):
+                volume[idx][sev] += cnt
+            else:
+                volume[idx]["low"] += cnt
+            volume[idx]["total"] += cnt
+
+    # Risk Trend
+    incidents_in_range = list(db.incidents.find(
+        {"last_seen": {"$gte": start_time}},
+        {"last_seen": 1, "risk_score": 1, "status": 1, "created_at": 1},
+    ))
+    risk_trend = []
+    for i in range(bucket_count):
+        b_start = start_time + timedelta(seconds=i * bucket_seconds)
+        b_end = b_start + timedelta(seconds=bucket_seconds)
+        b_incidents = [
+            inc for inc in incidents_in_range
+            if inc.get("last_seen") and inc["last_seen"] <= b_end
+        ]
+        if b_incidents:
+            max_r = max(inc.get("risk_score", 0) for inc in b_incidents)
+            avg_r = round(sum(inc.get("risk_score", 0) for inc in b_incidents) / len(b_incidents), 1)
+        else:
+            max_r = 0
+            avg_r = 0.0
+
+        risk_trend.append({
+            "time": b_start.strftime(time_format),
+            "max_risk": max_r,
+            "avg_risk": avg_r,
+            "incidents": len(b_incidents),
+        })
+
+    # 8. Top Rules
     top_rules_pipeline = [
         {"$match": {"last_seen": {"$gte": start_time}}},
         {"$group": {"_id": "$rule_id", "count": {"$sum": "$occurrence_count"}}},
@@ -109,7 +187,7 @@ def get_dashboard_data(
     top_rules_res = list(db.alerts.aggregate(top_rules_pipeline))
     top_rules = [{"rule_id": r["_id"], "count": r["count"]} for r in top_rules_res]
 
-    # 8. Active Containment with countdown
+    # 9. Active Containment with countdown
     active_blocks = list(
         db.blocked_sources.find(
             {"expires_at": {"$gt": current_time}},
@@ -119,12 +197,12 @@ def get_dashboard_data(
     for b in active_blocks:
         b["remaining_seconds"] = max(0, int((b["expires_at"] - current_time).total_seconds()))
 
-    # 9. Live Event Feed
+    # 10. Live Event Feed using settings.MAX_LIVE_FEED_ITEMS
     recent_events = list(
         db.events.find(
             {"last_seen": {"$gte": start_time}},
             {"_id": 1, "source_ip": 1, "endpoint": 1, "method": 1, "event_type": 1, "severity": 1, "action": 1, "status_code": 1, "rule_ids": 1, "last_seen": 1},
-        ).sort("last_seen", -1).limit(25)
+        ).sort("last_seen", -1).limit(settings.MAX_LIVE_FEED_ITEMS)
     )
     event_feed = []
     for ev in recent_events:
@@ -142,7 +220,7 @@ def get_dashboard_data(
         })
 
     return {
-        "time_range": range,
+        "time_range": time_range,
         "kpi": {
             "occurrences": occurrences,
             "event_groups": groups,
@@ -159,6 +237,8 @@ def get_dashboard_data(
                 "sample_count": n_samples,
             },
         },
+        "volume": volume,
+        "risk_trend": risk_trend,
         "incident_queue": incident_queue,
         "top_rules": top_rules,
         "active_containment": active_blocks,

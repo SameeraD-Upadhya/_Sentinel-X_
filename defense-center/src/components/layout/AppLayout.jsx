@@ -4,10 +4,13 @@ import { Outlet, Link } from "react-router-dom";
 import { Sidebar } from "./Sidebar";
 import { TopBar } from "./TopBar";
 import { StaleBanner } from "../common/StaleBanner";
+import { ErrorBoundary } from "../common/ErrorBoundary";
+import { TableSkeleton } from "../common/Skeleton";
 import { streamClient } from "../../lib/stream";
 
 export function AppLayout() {
   const [streamState, setStreamState] = useState({ status: "Offline", lastMessageTime: null });
+  const [sidebarOpen, setSidebarOpen] = useState(false);
 
   useEffect(() => {
     return streamClient.onStateChange((state) => {
@@ -18,20 +21,24 @@ export function AppLayout() {
   return (
     <div className="flex h-screen bg-bg text-text overflow-hidden font-sans">
       {/* Sidebar */}
-      <Sidebar />
+      <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
 
       {/* Main Column */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* TopBar */}
-        <TopBar />
+        <TopBar onToggleSidebar={() => setSidebarOpen((prev) => !prev)} />
 
         {/* Stale/Disconnected Warning Banner */}
         <StaleBanner status={streamState.status} />
 
         {/* Page Content Viewport */}
-        <main className="flex-1 overflow-y-auto p-6 bg-bg flex flex-col justify-between">
+        <main className="flex-1 overflow-y-auto p-3 sm:p-6 bg-bg flex flex-col justify-between">
           <div className="max-w-7xl w-full mx-auto space-y-6">
-            <Outlet />
+            <ErrorBoundary>
+              <React.Suspense fallback={<TableSkeleton rows={8} cols={5} />}>
+                <Outlet />
+              </React.Suspense>
+            </ErrorBoundary>
           </div>
 
           {/* Persistent Footer with Legal Links per SPEC §17 */}

@@ -1,4 +1,4 @@
-// Dashboard Page per SPEC §14: Triage-first layout with KPI strip, incident queue, active containment, top rules, and live feed
+// Dashboard Page per SPEC §14: Triage-first layout with KPI strip, incident queue, charts, containment, top rules, and live feed
 import React from "react";
 import { Link } from "react-router-dom";
 import {
@@ -10,7 +10,21 @@ import {
   ArrowRight,
   TrendingUp,
   Activity,
+  BarChart3,
 } from "lucide-react";
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  AreaChart,
+  Area,
+  Line,
+  XAxis,
+  YAxis,
+  Tooltip,
+  CartesianGrid,
+  Legend,
+} from "recharts";
 import { useTimeRange } from "../context/TimeRangeContext";
 import { useLive } from "../hooks/useLive";
 import { api } from "../lib/api";
@@ -50,19 +64,27 @@ export function Dashboard() {
 
   const kpi = data?.kpi || {};
   const incidents = data?.incident_queue || [];
+  const volume = data?.volume || [];
+  const riskTrend = data?.risk_trend || [];
   const topRules = data?.top_rules || [];
   const containment = data?.active_containment || [];
   const liveFeed = data?.live_feed || [];
 
+  const hasVolume = volume.some((v) => (v.total || v.low + v.medium + v.high + v.critical) > 0);
+  const hasRiskTrend = riskTrend.some((r) => r.max_risk > 0 || r.avg_risk > 0 || r.count > 0);
+
   return (
     <div className="space-y-6">
       {/* Page Title & Scope */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div>
           <h1 className="text-base font-bold text-text">Defensive Operations Triage</h1>
           <p className="text-xs text-muted">
             Aggregated security telemetry and active threat correlation window ({timeRange}).
           </p>
+        </div>
+        <div className="text-[11px] font-mono text-muted self-start sm:self-auto">
+          Updated {new Date().toLocaleTimeString()}
         </div>
       </div>
 
@@ -120,7 +142,7 @@ export function Dashboard() {
           <div className="mt-2 text-xl font-mono font-bold text-text tabular-nums">
             {kpi.open_incidents ?? 0}
           </div>
-          <div className="text-[10px] text-muted mt-1">Active campaigns</div>
+          <div className="text-[10px] text-muted mt-1">Active campaigns ({incidents.length} queued)</div>
         </div>
 
         {/* Active Blocks */}
@@ -164,7 +186,7 @@ export function Dashboard() {
               Priority Incident Queue (Ordered by Effective Risk)
             </h2>
             <p className="text-[11px] text-muted">
-              Live campaign queue decaying exponentially (half-life: 30 min) during periods of attacker inactivity.
+              Active campaigns ({timeRange}) decaying exponentially (half-life: 30 min) during attacker inactivity.
             </p>
           </div>
           <Link
@@ -196,7 +218,18 @@ export function Dashboard() {
               </thead>
               <tbody className="divide-y divide-border/60">
                 {incidents.slice(0, 5).map((inc) => (
-                  <tr key={inc.incident_id} className="hover:bg-raised/40 transition-colors">
+                  <tr
+                    key={inc.incident_id}
+                    className={`hover:bg-raised/40 transition-colors border-l-4 ${
+                      inc.severity === "critical"
+                        ? "border-l-critical"
+                        : inc.severity === "high"
+                        ? "border-l-high"
+                        : inc.severity === "medium"
+                        ? "border-l-medium"
+                        : "border-l-low"
+                    }`}
+                  >
                     <td className="px-3 py-2.5 font-mono">
                       <Link
                         to={`/incidents/${inc.incident_id}`}
@@ -212,21 +245,37 @@ export function Dashboard() {
                       <SeverityChip severity={inc.severity} />
                     </td>
                     <td className="px-3 py-2.5 font-mono tabular-nums">
-                      <div className="inline-flex items-center gap-1.5">
-                        <span
-                          className={`font-bold ${
-                            inc.risk_effective >= 75
-                              ? "text-critical"
-                              : inc.risk_effective >= 50
-                              ? "text-high"
-                              : inc.risk_effective >= 25
-                              ? "text-medium"
-                              : "text-low"
-                          }`}
-                        >
-                          {inc.risk_effective}
-                        </span>
-                        <span className="text-[10px] text-muted">({inc.risk_score} raw)</span>
+                      <div className="space-y-1">
+                        <div className="inline-flex items-center gap-1.5">
+                          <span
+                            className={`font-bold ${
+                              inc.risk_effective >= 75
+                                ? "text-critical"
+                                : inc.risk_effective >= 50
+                                ? "text-high"
+                                : inc.risk_effective >= 25
+                                ? "text-medium"
+                                : "text-low"
+                            }`}
+                          >
+                            {inc.risk_effective}
+                          </span>
+                          <span className="text-[10px] text-muted">({inc.risk_score} raw)</span>
+                        </div>
+                        <div className="w-20 h-1 bg-raised rounded overflow-hidden">
+                          <div
+                            className={`h-full rounded ${
+                              inc.risk_effective >= 75
+                                ? "bg-critical"
+                                : inc.risk_effective >= 50
+                                ? "bg-high"
+                                : inc.risk_effective >= 25
+                                ? "bg-medium"
+                                : "bg-low"
+                            }`}
+                            style={{ width: `${Math.min(100, Math.max(0, inc.risk_effective))}%` }}
+                          />
+                        </div>
                       </div>
                     </td>
                     <td className="px-3 py-2.5 text-[11px] text-muted">
@@ -248,7 +297,120 @@ export function Dashboard() {
         )}
       </div>
 
-      {/* 3. Middle Grid: Active Containment & Top Rules */}
+      {/* 3. Charts Grid: Event Volume & Risk Trend */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Event Volume Stacked Bar Chart */}
+        <div className="bg-surface border border-border rounded p-4 flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between mb-3 border-b border-border pb-2.5">
+              <div>
+                <h2 className="text-xs font-semibold text-text uppercase tracking-wider">
+                  Telemetry Event Volume ({timeRange})
+                </h2>
+                <p className="text-[11px] text-muted">
+                  Bucketized raw event volume segmented by rule severity across the selected time window.
+                </p>
+              </div>
+              <BarChart3 className="w-4 h-4 text-muted" />
+            </div>
+
+            {!hasVolume ? (
+              <div className="h-[220px] flex flex-col items-center justify-center text-xs text-muted border border-dashed border-border/60 rounded">
+                <Activity className="w-6 h-6 mb-2 text-muted/40" />
+                <span>No telemetry event volume recorded in this window ({timeRange}).</span>
+              </div>
+            ) : (
+              <div className="h-[220px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={volume} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#2B3245" vertical={false} />
+                    <XAxis dataKey="bucket" stroke="#94A3B8" fontSize={10} tickLine={false} />
+                    <YAxis stroke="#94A3B8" fontSize={10} allowDecimals={false} tickLine={false} />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: "#161B26",
+                        borderColor: "#2B3245",
+                        borderRadius: "6px",
+                        fontSize: "11px",
+                        color: "#E2E8F0",
+                      }}
+                      itemStyle={{ padding: "2px 0" }}
+                    />
+                    <Legend wrapperStyle={{ fontSize: "11px", paddingTop: "8px" }} />
+                    <Bar dataKey="low" name="Low" stackId="sev" fill="#4C9BD1" />
+                    <Bar dataKey="medium" name="Medium" stackId="sev" fill="#D9A441" />
+                    <Bar dataKey="high" name="High" stackId="sev" fill="#E0823D" />
+                    <Bar dataKey="critical" name="Critical" stackId="sev" fill="#E05252" />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Risk Trend Area/Line Chart */}
+        <div className="bg-surface border border-border rounded p-4 flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between mb-3 border-b border-border pb-2.5">
+              <div>
+                <h2 className="text-xs font-semibold text-text uppercase tracking-wider">
+                  Campaign Risk Progression ({timeRange})
+                </h2>
+                <p className="text-[11px] text-muted">
+                  Max and average risk trends computed from active threat campaigns in the correlation window.
+                </p>
+              </div>
+              <TrendingUp className="w-4 h-4 text-muted" />
+            </div>
+
+            {!hasRiskTrend ? (
+              <div className="h-[220px] flex flex-col items-center justify-center text-xs text-muted border border-dashed border-border/60 rounded">
+                <TrendingUp className="w-6 h-6 mb-2 text-muted/40" />
+                <span>No incident risk trend data recorded in this window ({timeRange}).</span>
+              </div>
+            ) : (
+              <div className="h-[220px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={riskTrend} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#2B3245" vertical={false} />
+                    <XAxis dataKey="bucket" stroke="#94A3B8" fontSize={10} tickLine={false} />
+                    <YAxis stroke="#94A3B8" fontSize={10} domain={[0, 100]} tickLine={false} />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: "#161B26",
+                        borderColor: "#2B3245",
+                        borderRadius: "6px",
+                        fontSize: "11px",
+                        color: "#E2E8F0",
+                      }}
+                      itemStyle={{ padding: "2px 0" }}
+                    />
+                    <Legend wrapperStyle={{ fontSize: "11px", paddingTop: "8px" }} />
+                    <Area
+                      type="monotone"
+                      dataKey="max_risk"
+                      name="Max Risk"
+                      stroke="#E05252"
+                      fill="#E05252"
+                      fillOpacity={0.25}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="avg_risk"
+                      name="Avg Risk"
+                      stroke="#D9A441"
+                      strokeWidth={2}
+                      dot={false}
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* 4. Middle Grid: Active Containment & Top Rules */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Active Containment with Countdown */}
         <div className="bg-surface border border-border rounded p-4 flex flex-col justify-between">
@@ -316,33 +478,43 @@ export function Dashboard() {
                 No detection rules have fired in this time window.
               </div>
             ) : (
-              <div className="space-y-2.5 py-1">
-                {topRules.map((r) => {
-                  const maxCount = topRules[0]?.count || 1;
-                  const pct = Math.round((r.count / maxCount) * 100);
-
-                  return (
-                    <div key={r.rule_id} className="space-y-1">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-mono font-medium text-text">{r.rule_id}</span>
-                        <span className="font-mono tabular-nums text-muted">{r.count} alerts</span>
-                      </div>
-                      <div className="w-full h-1.5 bg-raised rounded overflow-hidden">
-                        <div
-                          className="h-full bg-accent rounded transition-all duration-300"
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
+              <div className="h-[180px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={topRules.slice(0, 5)}
+                    layout="vertical"
+                    margin={{ top: 5, right: 20, left: 20, bottom: 5 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#2B3245" horizontal={false} />
+                    <XAxis type="number" stroke="#94A3B8" fontSize={10} allowDecimals={false} tickLine={false} />
+                    <YAxis
+                      type="category"
+                      dataKey="rule_id"
+                      stroke="#94A3B8"
+                      fontSize={10}
+                      width={90}
+                      tickLine={false}
+                    />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: "#161B26",
+                        borderColor: "#2B3245",
+                        borderRadius: "6px",
+                        fontSize: "11px",
+                        color: "#E2E8F0",
+                      }}
+                      itemStyle={{ padding: "2px 0" }}
+                    />
+                    <Bar dataKey="count" name="Alerts" fill="#10B981" radius={[0, 4, 4, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
               </div>
             )}
           </div>
         </div>
       </div>
 
-      {/* 4. Live Event Feed per SPEC §14 */}
+      {/* 5. Live Event Feed per SPEC §14 */}
       <div className="bg-surface border border-border rounded p-4">
         <div className="flex items-center justify-between mb-3 border-b border-border pb-2.5">
           <div>

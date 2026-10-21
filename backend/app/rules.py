@@ -1,7 +1,7 @@
 # Detection rules per SPEC §4 and §7
 import re
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Callable
 
 from app.config import settings
 

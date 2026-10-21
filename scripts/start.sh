@@ -5,10 +5,15 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$DIR"
 
 # Detect LAN IP
+# Note: You can override automatic adapter detection by setting the LAN_IP environment variable
+# e.g.: export LAN_IP="192.168.1.100"; ./scripts/start.sh
 if [ -n "$LAN_IP" ]; then
     DETECTED_IP="$LAN_IP"
+    ADAPTER_INFO="Environment Override ($LAN_IP)"
 else
     DETECTED_IP=$(ip route get 1.1.1.1 2>/dev/null | awk '{print $7; exit}' || hostname -I 2>/dev/null | awk '{print $1}' || echo "127.0.0.1")
+    ADAPTER_NAME=$(ip route get 1.1.1.1 2>/dev/null | awk '{print $5; exit}' || echo "default")
+    ADAPTER_INFO="$ADAPTER_NAME (IPv4: $DETECTED_IP)"
 fi
 
 export LAN_IP="$DETECTED_IP"
@@ -17,6 +22,7 @@ export REDLAB_ALLOWED_ORIGINS="http://127.0.0.1:9000,http://localhost:9000,http:
 echo "=========================================================="
 echo "                SENTINEL-X LAB INITIALIZATION             "
 echo "=========================================================="
+echo "Chosen Network Adapter: $ADAPTER_INFO"
 echo "Detected LAN IP: $DETECTED_IP"
 echo "Allowed REDLAB Origins: $REDLAB_ALLOWED_ORIGINS"
 echo ""

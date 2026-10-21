@@ -26,70 +26,6 @@ export class ScenarioRunner {
     this.isRunning = false;
   }
 
-  expandPlan(sc, userParams = {}) {
-    const steps = [];
-    const stages = sc.plan || [];
-    for (const stage of stages) {
-      const method = stage.method || "GET";
-      const delayMs = Number(userParams.delay_ms ?? stage.delay_ms ?? 50);
-      const count = Number(userParams.count ?? stage.count ?? 1);
-      const stageName = stage.stage || "";
-      const headers = { ...(stage.headers || {}) };
-
-      if (stage.paths && Array.isArray(stage.paths)) {
-        for (const p of stage.paths) {
-          const step = {
-            stage: stageName,
-            method,
-            path: p,
-            delay_ms: delayMs,
-          };
-          if (Object.keys(headers).length > 0) step.headers = headers;
-          if (headers["X-Lab-Simulated-UA"]) step.simulated_ua = headers["X-Lab-Simulated-UA"];
-          steps.push(step);
-        }
-      } else if (stage.path_template) {
-        for (let i = 1; i <= count; i++) {
-          const p = stage.path_template.replace(/\{id\}/g, String(i)).replace(/\{i\}/g, String(i));
-          const step = {
-            stage: stageName,
-            method,
-            path: p,
-            delay_ms: delayMs,
-          };
-          if (Object.keys(headers).length > 0) step.headers = headers;
-          if (headers["X-Lab-Simulated-UA"]) step.simulated_ua = headers["X-Lab-Simulated-UA"];
-          steps.push(step);
-        }
-      } else {
-        const baseP = stage.path || "/lab/ping";
-        for (let i = 1; i <= count; i++) {
-          let body = null;
-          if (stage.body_template) {
-            body = {};
-            for (const [k, v] of Object.entries(stage.body_template)) {
-              body[k] = typeof v === "string" ? v.replace(/\{i\}/g, String(i)) : v;
-            }
-          } else if (stage.body) {
-            body = stage.body;
-          }
-
-          const step = {
-            stage: stageName,
-            method,
-            path: baseP,
-            delay_ms: delayMs,
-          };
-          if (body !== null) step.body = body;
-          if (Object.keys(headers).length > 0) step.headers = headers;
-          if (headers["X-Lab-Simulated-UA"]) step.simulated_ua = headers["X-Lab-Simulated-UA"];
-          steps.push(step);
-        }
-      }
-    }
-    return steps;
-  }
-
   async runScenario(scenarioId, parameters = {}, acknowledge = false) {
     if (this.isRunning) {
       throw new Error("A scenario execution is already running. Please wait or stop the active run.");
@@ -114,19 +50,9 @@ export class ScenarioRunner {
       runRecord = await redlabApi.createRun(payload);
 
       this.currentRunId = runRecord.run_id;
-      let plan = runRecord.plan || [];
-
-      // If backend did not return plan, expand from scenario definition
+      const plan = runRecord.plan || [];
       if (!plan || plan.length === 0) {
-        try {
-          const scData = await redlabApi.getScenarios();
-          const matchedSc = (scData.scenarios || []).find((s) => s.id === scenarioId);
-          if (matchedSc) {
-            plan = this.expandPlan(matchedSc, parameters);
-          }
-        } catch (planErr) {
-          console.warn("Client-side plan resolution fallback error:", planErr);
-        }
+        throw new Error(`Server returned empty execution plan for scenario ${scenarioId}`);
       }
 
       let customBaseUrl = null;

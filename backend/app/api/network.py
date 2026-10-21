@@ -1,6 +1,5 @@
 # Network aggregations API router per SPEC §13 and §14
 from datetime import timedelta
-from typing import Optional
 
 from fastapi import APIRouter, Depends, Query
 

@@ -3,7 +3,6 @@ import logging
 import secrets
 import threading
 from datetime import timedelta
-from typing import Any
 
 from pymongo.errors import DuplicateKeyError
 
@@ -74,8 +73,6 @@ def get_or_create_open_incident(source_ip: str, run_id: str | None = None) -> di
         if existing:
             return existing
 
-        # Count prior incidents for history factor
-        prior_count = count_prior_incidents(source_ip)
         incident_id = f"INC-{secrets.token_hex(4).upper()}"
 
         new_doc = {

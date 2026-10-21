@@ -1,10 +1,8 @@
 # Lab Decoy Endpoints per SPEC §7 and §13
-from typing import Any
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel
 
 from app.clock import now
-from app.config import settings
 from app.database import get_db
 from app.ingest import process_lab_request
 from app.rules import SENSITIVE_PATHS
@@ -29,6 +27,7 @@ def format_lab_response(
     status_code: int,
     username: str | None = None,
     item_id: str | None = None,
+    body_excerpt: str = "",
 ) -> Response:
     """Run through the ingestion pipeline, handle containment and rejection,
 
@@ -50,6 +49,7 @@ def format_lab_response(
             username=username,
             item_id=item_id,
             raw_query=query,
+            body_excerpt=body_excerpt,
         )
 
         # Check for run rejection
@@ -148,9 +148,13 @@ def lab_ping(request: Request):
 async def lab_login(request: Request):
     from starlette.concurrency import run_in_threadpool
     username = ""
+    body_excerpt = ""
     try:
         body = await request.json()
-        username = str(body.get("username", ""))[:32]
+        if isinstance(body, dict):
+            username = str(body.get("username", ""))[:32]
+            # NEVER store or scan password per BUG-020
+            body_excerpt = f"username={username}"[:120]
     except Exception:
         pass
     # Always 401 per SPEC §13
@@ -160,6 +164,7 @@ async def lab_login(request: Request):
         {"error": "invalid_credentials"},
         401,
         username=username,
+        body_excerpt=body_excerpt,
     )
 
 
@@ -168,10 +173,15 @@ async def lab_login(request: Request):
 async def lab_search(request: Request):
     from starlette.concurrency import run_in_threadpool
     q = request.query_params.get("q", "")
-    if not q and request.method == "POST":
+    body_excerpt = ""
+    if request.method == "POST":
         try:
             body = await request.json()
-            q = str(body.get("q", ""))
+            if isinstance(body, dict):
+                q = str(body.get("q", ""))
+                body_excerpt = f"q={q}"[:120]
+            elif isinstance(body, str):
+                body_excerpt = body[:120]
         except Exception:
             pass
     return await run_in_threadpool(
@@ -179,6 +189,7 @@ async def lab_search(request: Request):
         request,
         {"query": q[:120], "results": []},
         200,
+        body_excerpt=body_excerpt,
     )
 
 

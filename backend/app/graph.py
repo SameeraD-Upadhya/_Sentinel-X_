@@ -67,7 +67,6 @@ def get_attack_graph(incident_id: Optional[str] = None, user: dict = Depends(req
     for ev in recent_events:
         ip = ev.get("source_ip")
         path = ev.get("path", "")
-        method = ev.get("method", "GET")
 
         # Group paths into service nodes
         if path.startswith("/lab/api"):

@@ -1,7 +1,6 @@
 # Deterministic AI Analyst with strict citation validator per SPEC §16
-from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from app.auth import require_analyst

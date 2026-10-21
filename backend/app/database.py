@@ -2,7 +2,6 @@ from pymongo import MongoClient, ASCENDING
 from pymongo.errors import ConnectionFailure, ServerSelectionTimeoutError
 
 from app.config import settings
-from app.clock import now
 
 _client: MongoClient | None = None
 _db = None

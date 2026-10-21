@@ -10,9 +10,13 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.clock import now
 from app.config import settings
-from app.database import get_db, init_db, is_mongo_ok, ping_mongo
+from app.database import get_db, init_db, ping_mongo
 from app.lab import router as lab_router
 from app.runs import router as runs_router
+
+
+class PayloadTooLargeError(Exception):
+    pass
 
 
 # --- Source IP resolution per SPEC §3 ---
@@ -67,22 +71,41 @@ class GateMiddleware(BaseHTTPMiddleware):
                     media_type="application/json",
                 )
 
-        # 4. Body size limit
-        content_length = request.headers.get("content-length")
-        if content_length:
-            try:
-                if int(content_length) > settings.LAB_MAX_PAYLOAD_BYTES:
-                    return Response(
-                        content='{"error":"payload_too_large"}',
-                        status_code=413,
-                        media_type="application/json",
-                    )
-            except ValueError:
-                pass
+        # 4. Body size limit - BUG-023: apply to /lab and /redlab/api only, enforce while reading
+        raw_path = request.url.path
+        if raw_path.startswith("/lab") or raw_path.startswith("/redlab/api"):
+            content_length = request.headers.get("content-length")
+            if content_length:
+                try:
+                    if int(content_length) > settings.LAB_MAX_PAYLOAD_BYTES:
+                        return Response(
+                            content='{"error":"payload_too_large"}',
+                            status_code=413,
+                            media_type="application/json",
+                        )
+                except ValueError:
+                    pass
+
+            # If chunked transfer encoding or streaming body without content-length
+            if request.headers.get("transfer-encoding") == "chunked" or (
+                request.method in ("POST", "PUT", "PATCH") and not content_length
+            ):
+                total_bytes = 0
+                body_chunks = []
+                async for chunk in request.stream():
+                    total_bytes += len(chunk)
+                    if total_bytes > settings.LAB_MAX_PAYLOAD_BYTES:
+                        return Response(
+                            content='{"error":"payload_too_large"}',
+                            status_code=413,
+                            media_type="application/json",
+                        )
+                    body_chunks.append(chunk)
+                request._body = b"".join(body_chunks)
 
         # 5. Kill switch and reset guard on /lab/* (excluding /lab/whoami and /lab/health)
-        path = request.url.path.rstrip("/")
-        if path.startswith("/lab") and path not in ("/lab/whoami", "/lab/health"):
+        clean_path = raw_path.rstrip("/")
+        if clean_path.startswith("/lab") and clean_path not in ("/lab/whoami", "/lab/health"):
             try:
                 from starlette.concurrency import run_in_threadpool
                 lab_enabled, reset_in_progress = await run_in_threadpool(_check_lab_gate)
@@ -172,6 +195,14 @@ async def pymongo_exception_handler(request: Request, exc: PyMongoError):
     return JSONResponse(
         status_code=503,
         content={"error": "database_unavailable", "detail": "Database unavailable"},
+    )
+
+
+@app.exception_handler(PayloadTooLargeError)
+async def payload_too_large_exception_handler(request: Request, exc: PayloadTooLargeError):
+    return JSONResponse(
+        status_code=413,
+        content={"error": "payload_too_large"},
     )
 
 # Middleware stack (last added is outermost):

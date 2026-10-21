@@ -1,12 +1,10 @@
 # Authentication, session management, CSRF, and RBAC per SPEC §5, §11, §13
 import hmac
-import secrets
-from datetime import datetime, timedelta, timezone
-from typing import Any
+from datetime import timedelta
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
-from fastapi import Depends, HTTPException, Request, Response
+from fastapi import Depends, HTTPException, Request
 
 from app.clock import as_utc, now
 from app.config import settings

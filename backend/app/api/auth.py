@@ -1,7 +1,6 @@
 # Authentication and session API routes per SPEC §11 and §13
 import secrets
 from datetime import timedelta
-from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel

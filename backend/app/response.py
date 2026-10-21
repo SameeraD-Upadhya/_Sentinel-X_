@@ -2,7 +2,6 @@
 import ipaddress
 import secrets
 from datetime import timedelta
-from typing import Any
 
 from app.clock import now
 from app.config import settings

@@ -1,13 +1,10 @@
 # Ingestion pipeline per SPEC §6 and §7
 import hashlib
 import logging
-import re
 import time
 from datetime import timedelta
-from typing import Any
 
-from fastapi import Request, Response
-from pymongo.errors import ConnectionFailure, ServerSelectionTimeoutError
+from fastapi import Request
 
 logger = logging.getLogger(__name__)
 
@@ -167,6 +164,7 @@ def process_lab_request(
     username: str | None = None,
     item_id: str | None = None,
     raw_query: str = "",
+    body_excerpt: str = "",
 ) -> tuple[str, str, dict | None]:
     """Execute steps 3-9 of ingestion pipeline.
 
@@ -239,8 +237,12 @@ def process_lab_request(
         event_types.add("recon_probe")
         categories.add("reconnaissance")
 
-    # Marker check across query and path
-    matched_marker = extract_matched_marker(raw_query) or extract_matched_marker(raw_path)
+    # Marker check across query, path, and body excerpt
+    matched_marker = (
+        extract_matched_marker(raw_query)
+        or extract_matched_marker(raw_path)
+        or (extract_matched_marker(body_excerpt) if body_excerpt else None)
+    )
     if matched_marker:
         event_types.add("injection_marker")
         categories.add("injection")
@@ -283,31 +285,40 @@ def process_lab_request(
     }
     if username:
         sample["username"] = username[:32]
+    if body_excerpt:
+        sample["body_excerpt"] = body_excerpt[:120]
 
     # Open incident lookup for association: attach to open incident if one exists
     incident = find_open_incident(source_ip, run_id)
     incident_id = incident.get("incident_id") if incident else None
+
+    set_on_insert = {
+        "source_ip": source_ip,
+        "endpoint": normalised,
+        "method": method,
+        "status_code": status_code,
+        "event_type": primary_event_type,
+        "action": action,
+        "severity": "low",
+        "rule_ids": [],
+        "run_id": run_id,
+        "flags": flags,
+        "expires_at": current_time + timedelta(days=settings.RETENTION_DAYS_EVENTS),
+    }
 
     event_upsert = {
         "$inc": {"occurrence_count": 1},
         "$min": {"first_seen": current_time},
         "$max": {"last_seen": current_time},
         "$push": {"samples": {"$each": [sample], "$slice": -settings.EVENT_SAMPLE_LIMIT}},
-        "$setOnInsert": {
-            "source_ip": source_ip,
-            "endpoint": normalised,
-            "method": method,
-            "status_code": status_code,
-            "event_type": primary_event_type,
-            "action": action,
-            "severity": "low",
-            "rule_ids": [],
-            "run_id": run_id,
-            "flags": flags,
-            "incident_id": incident_id,
-            "expires_at": current_time + timedelta(days=settings.RETENTION_DAYS_EVENTS),
-        },
     }
+    if incident_id:
+        event_upsert["$set"] = {"incident_id": incident_id}
+    else:
+        set_on_insert["incident_id"] = None
+
+    event_upsert["$setOnInsert"] = set_on_insert
+
     db.events.update_one({"_id": fingerprint}, event_upsert, upsert=True)
 
     # 7. Update detection_windows (1-second buckets)

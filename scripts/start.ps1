@@ -54,6 +54,9 @@ foreach ($port in @(8000, 9000)) {
 }
 
 # 2. Resolve LAN IP
+# Note: You can override automatic adapter detection by setting the LAN_IP environment variable
+# e.g.: $env:LAN_IP = "192.168.1.100"; .\scripts\start.ps1
+$chosenAdapter = "Environment Override ($env:LAN_IP)"
 if ($env:LAN_IP) {
     $lanIp = $env:LAN_IP
 } else {
@@ -62,11 +65,13 @@ if ($env:LAN_IP) {
         Select-Object -First 1
     if ($candidate) {
         $lanIp = $candidate.IPAddress
+        $chosenAdapter = "$($candidate.InterfaceAlias) (IPv4: $lanIp)"
     } else {
         $candidateAny = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
             Where-Object { $_.IPAddress -notlike "127.*" -and $_.IPAddress -notlike "169.254.*" } |
             Select-Object -First 1
         $lanIp = if ($candidateAny) { $candidateAny.IPAddress } else { "127.0.0.1" }
+        $chosenAdapter = if ($candidateAny) { "$($candidateAny.InterfaceAlias) (IPv4: $lanIp)" } else { "Loopback (127.0.0.1)" }
     }
 }
 
@@ -76,6 +81,7 @@ $env:REDLAB_ALLOWED_ORIGINS = "http://127.0.0.1:9000,http://localhost:9000,http:
 Write-Host "==========================================================" -ForegroundColor Cyan
 Write-Host "                SENTINEL-X LAB INITIALIZATION             " -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor Cyan
+Write-Host "Chosen Network Adapter: $chosenAdapter" -ForegroundColor Cyan
 Write-Host "Detected LAN IP: $lanIp"
 Write-Host "Allowed REDLAB Origins: $env:REDLAB_ALLOWED_ORIGINS"
 Write-Host ""

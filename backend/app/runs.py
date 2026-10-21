@@ -15,6 +15,38 @@ from app.scenarios import SCENARIOS, get_scenario
 router = APIRouter(prefix="/redlab/api", tags=["redlab"])
 
 
+import os
+import re
+
+LEGAL_TERMS_FILE = os.path.abspath(
+    os.path.join(os.path.dirname(__file__), "..", "..", "legal", "terms.md")
+)
+
+
+def get_terms_version() -> str:
+    """Read terms version from legal/terms.md front-matter."""
+    if os.path.exists(LEGAL_TERMS_FILE):
+        try:
+            with open(LEGAL_TERMS_FILE, "r", encoding="utf-8") as f:
+                content = f.read()
+                m = re.search(r'^version:\s*["\']?([^"\'\n\r]+)["\']?', content, re.MULTILINE)
+                if m:
+                    return m.group(1).strip()
+        except Exception:
+            pass
+    return "1.0"
+
+
+def is_same_source(ip1: str, ip2: str) -> bool:
+    """Check if two IP/host representations refer to the same source."""
+    if ip1 == ip2:
+        return True
+    loopbacks = {"127.0.0.1", "localhost", "::1", "testclient", "testserver"}
+    if ip1 in loopbacks and ip2 in loopbacks:
+        return True
+    return False
+
+
 def is_private_or_loopback(host_str: str) -> bool:
     """Verify host or IP is localhost, loopback, or RFC1918."""
     host = host_str.split(":")[0].strip()
@@ -42,7 +74,7 @@ class RunUpdatePayload(BaseModel):
 
 
 class AcknowledgePayload(BaseModel):
-    version: str = "1.0"
+    version: str | None = None
     accepted: bool = True
 
 
@@ -50,15 +82,19 @@ def expand_scenario_plan(sc: dict[str, Any], user_params: dict[str, Any]) -> lis
     """Expand scenario stages into an ordered, executable step sequence for the runner."""
     steps = []
     plan_stages = sc.get("plan", [])
+    max_total = min(sc.get("limits", {}).get("max_requests", settings.LAB_MAX_REQUESTS_PER_RUN), settings.LAB_MAX_REQUESTS_PER_RUN)
+
     for stage in plan_stages:
         method = stage.get("method", "GET")
-        delay_ms = int(user_params.get("delay_ms", stage.get("delay_ms", 50)))
-        count = int(user_params.get("count", stage.get("count", 1)))
+        delay_ms = int(user_params.get("delay_ms", stage.get("delay_ms", 50))) if "delay_ms" in stage else stage.get("delay_ms", 50)
+        count = int(user_params.get("count", stage.get("count", 1))) if "count" in stage else stage.get("count", 1)
         stage_name = stage.get("stage", "")
         headers = dict(stage.get("headers", {}))
 
         if "paths" in stage:
             for p in stage["paths"]:
+                if len(steps) >= max_total:
+                    break
                 step = {
                     "stage": stage_name,
                     "method": method,
@@ -72,6 +108,8 @@ def expand_scenario_plan(sc: dict[str, Any], user_params: dict[str, Any]) -> lis
                 steps.append(step)
         elif "path_template" in stage:
             for i in range(1, count + 1):
+                if len(steps) >= max_total:
+                    break
                 p = stage["path_template"].replace("{id}", str(i)).replace("{i}", str(i))
                 step = {
                     "stage": stage_name,
@@ -87,6 +125,8 @@ def expand_scenario_plan(sc: dict[str, Any], user_params: dict[str, Any]) -> lis
         else:
             base_p = stage.get("path", "/lab/ping")
             for i in range(1, count + 1):
+                if len(steps) >= max_total:
+                    break
                 body = None
                 if "body_template" in stage:
                     body = {
@@ -110,7 +150,7 @@ def expand_scenario_plan(sc: dict[str, Any], user_params: dict[str, Any]) -> lis
                     step["simulated_ua"] = headers["X-Lab-Simulated-UA"]
                 steps.append(step)
 
-    return steps
+    return steps[:max_total]
 
 
 # --- Catalog & Status ---
@@ -146,7 +186,8 @@ def get_lab_status(request: Request):
     reset_in_progress = lab_settings.get("reset_in_progress", False)
 
     # Check caller acknowledgement
-    ack = db.acknowledgements.find_one({"source_ip": source_ip, "version": "1.0"})
+    terms_version = get_terms_version()
+    ack = db.acknowledgements.find_one({"source_ip": source_ip, "version": terms_version})
 
     # Check active run for caller
     active_run = db.lab_runs.find_one(
@@ -158,6 +199,7 @@ def get_lab_status(request: Request):
         "lab_enabled": lab_enabled,
         "reset_in_progress": reset_in_progress,
         "acknowledged": bool(ack and ack.get("accepted")),
+        "terms_version": terms_version,
         "active_run_id": active_run["run_id"] if active_run else None,
         "time": now().isoformat(),
     }
@@ -170,9 +212,10 @@ def acknowledge_terms(request: Request, payload: AcknowledgePayload):
     db = get_db()
     source_ip = request.state.source_ip if hasattr(request.state, "source_ip") else request.client.host
     current_time = now()
+    terms_ver = payload.version or get_terms_version()
 
     db.acknowledgements.update_one(
-        {"source_ip": source_ip, "version": payload.version},
+        {"source_ip": source_ip, "version": terms_ver},
         {
             "$set": {
                 "accepted": payload.accepted,
@@ -181,7 +224,7 @@ def acknowledge_terms(request: Request, payload: AcknowledgePayload):
         },
         upsert=True,
     )
-    return {"status": "ok", "version": payload.version, "accepted": payload.accepted}
+    return {"status": "ok", "version": terms_ver, "accepted": payload.accepted}
 
 
 # --- Run Lifecycle ---
@@ -198,15 +241,9 @@ def create_run(request: Request, payload: RunCreatePayload):
         if not is_private_or_loopback(source_ip) or not is_private_or_loopback(host_header):
             raise HTTPException(status_code=400, detail="non_private_target_rejected")
 
-    # 2. Acknowledgement check (auto-acknowledge if payload specifies acknowledge=True)
-    if payload.acknowledge:
-        db.acknowledgements.update_one(
-            {"source_ip": source_ip, "version": "1.0"},
-            {"$set": {"accepted": True, "acknowledged_at": current_time}},
-            upsert=True,
-        )
-
-    ack = db.acknowledgements.find_one({"source_ip": source_ip, "version": "1.0"})
+    # 2. Acknowledgement check
+    terms_version = get_terms_version()
+    ack = db.acknowledgements.find_one({"source_ip": source_ip, "version": terms_version})
     if not ack or not ack.get("accepted"):
         raise HTTPException(
             status_code=428,
@@ -218,9 +255,28 @@ def create_run(request: Request, payload: RunCreatePayload):
     if not sc:
         raise HTTPException(status_code=404, detail="scenario_not_found")
 
+    # 4. Validate parameters against scenario min/max per BUG-013
     user_params = payload.params or payload.parameters or {}
+    sc_params = sc.get("params", {})
+    validated_params = {}
+    for k, v in user_params.items():
+        if k in sc_params:
+            try:
+                iv = int(v)
+            except (ValueError, TypeError):
+                raise HTTPException(status_code=422, detail=f"param_{k}_invalid_integer")
+            spec = sc_params[k]
+            min_v = spec.get("min")
+            max_v = spec.get("max")
+            if min_v is not None and iv < min_v:
+                raise HTTPException(status_code=422, detail=f"param_{k}_out_of_range")
+            if max_v is not None and iv > max_v:
+                raise HTTPException(status_code=422, detail=f"param_{k}_out_of_range")
+            validated_params[k] = iv
+        else:
+            validated_params[k] = v
 
-    # 4. Check active run for this source
+    # 5. Check active run for this source
     active = db.lab_runs.find_one({
         "source_ip": source_ip,
         "state": {"$in": ["ready", "running"]},
@@ -236,7 +292,7 @@ def create_run(request: Request, payload: RunCreatePayload):
         else:
             raise HTTPException(status_code=409, detail="active_run_exists")
 
-    # 5. Cooldown check
+    # 6. Cooldown check
     last_run = db.lab_runs.find_one(
         {"source_ip": source_ip, "state": {"$in": ["completed", "failed", "cancelled"]}},
         sort=[("ended_at", -1)],
@@ -252,20 +308,20 @@ def create_run(request: Request, payload: RunCreatePayload):
                 headers={"Retry-After": str(remaining)},
             )
 
-    # 6. Create run document and expanded plan
-    run_id = f"RUN-{secrets.token_hex(4).upper()}"
+    # 7. Create run document and expanded plan
+    run_id = f"RUN-{secrets.token_hex(8).upper()}"
     limits = {
         "max_requests": sc["limits"].get("max_requests", settings.LAB_MAX_REQUESTS_PER_RUN),
         "timeout_seconds": sc["limits"].get("timeout_seconds", settings.LAB_MAX_DURATION_SECONDS),
     }
     expires_at = current_time + timedelta(seconds=limits["timeout_seconds"])
-    expanded_plan = expand_scenario_plan(sc, user_params)
+    expanded_plan = expand_scenario_plan(sc, validated_params)
 
     run_doc = {
         "run_id": run_id,
         "scenario_id": payload.scenario_id,
         "source_ip": source_ip,
-        "params": user_params,
+        "params": validated_params,
         "limits": limits,
         "plan": expanded_plan,
         "state": "ready",
@@ -273,6 +329,7 @@ def create_run(request: Request, payload: RunCreatePayload):
         "started_at": None,
         "ended_at": None,
         "cancel_requested": False,
+        "touched_alert_ids": [],
         "client_reported": {
             "sent": 0,
             "last_status": None,
@@ -331,15 +388,12 @@ def evaluate_run_outcome(run: dict) -> dict:
     db = get_db()
     run_id = run["run_id"]
     source_ip = run["source_ip"]
-    created_at = as_utc(run.get("created_at"))
 
-    # Find alerts linked to this run or source in that time window
-    alerts = list(
-        db.alerts.find({
-            "source_ip": source_ip,
-            "last_seen": {"$gte": created_at},
-        })
-    )
+    touched_ids = run.get("touched_alert_ids", [])
+    if touched_ids:
+        alerts = list(db.alerts.find({"alert_id": {"$in": touched_ids}}))
+    else:
+        alerts = list(db.alerts.find({"run_ids": run_id}))
     rule_ids = sorted(list({a["rule_id"] for a in alerts}))
     alert_ids = sorted(list({a["alert_id"] for a in alerts}))
 
@@ -353,11 +407,13 @@ def evaluate_run_outcome(run: dict) -> dict:
     blocked = observed.get("blocked", 0)
     rate_limited = observed.get("rate_limited", 0)
 
-    # Check verified status
-    verified = False
-    verified_act = db.response_actions.find_one({"source_ip": source_ip, "state": "verified"})
-    if verified_act or blocked > 0:
-        verified = True
+    # Check verified status from response_actions
+    verified_act = db.response_actions.find_one({
+        "source_ip": source_ip,
+        "state": "verified",
+        "created_at": {"$gte": run.get("created_at")},
+    })
+    verified = bool(verified_act)
 
     return {
         "execution": run.get("state", "completed"),
@@ -375,11 +431,15 @@ def evaluate_run_outcome(run: dict) -> dict:
 
 
 @router.get("/runs/{run_id}")
-def get_run_detail(run_id: str):
+def get_run_detail(run_id: str, request: Request):
     db = get_db()
     run = db.lab_runs.find_one({"run_id": run_id}, {"_id": 0})
     if not run:
         raise HTTPException(status_code=404, detail="run_not_found")
+
+    caller_ip = request.state.source_ip if hasattr(request.state, "source_ip") else (request.client.host if request.client else "127.0.0.1")
+    if not is_same_source(caller_ip, run.get("source_ip", "")):
+        raise HTTPException(status_code=403, detail="access_denied_not_run_owner")
 
     # Watchdog timeout check
     current_time = as_utc(now())
@@ -401,17 +461,49 @@ def get_run_detail(run_id: str):
     run["observed_requests"] = run.get("observed", {}).get("requests", 0)
     run["rules_fired"] = outcome.get("detection", {}).get("rule_ids", [])
     run["alerts_count"] = len(outcome.get("detection", {}).get("alert_ids", []))
-    run["containment_proposed"] = bool(outcome.get("response", {}).get("blocked", 0) > 0)
-    run["containment_applied"] = bool(outcome.get("response", {}).get("blocked", 0) > 0)
+
+    # Scenario details per BUG-017
+    sc = get_scenario(run.get("scenario_id"))
+    run["expected_rules"] = sc.get("expected_rules", []) if sc else []
+    run["is_control"] = bool(sc and (sc.get("is_control") or len(sc.get("expected_rules", [])) == 0 or "control" in sc.get("id", "").lower()))
+
+    # Containment details derived from response_actions
+    actions = list(db.response_actions.find({
+        "source_ip": run.get("source_ip"),
+        "created_at": {"$gte": run.get("created_at")},
+    }))
+    run["containment_proposed"] = any(a.get("state") in ("proposed", "approved", "applied", "verified") for a in actions)
+    run["containment_applied"] = any(a.get("state") in ("applied", "verified") for a in actions)
+    run["containment_verified"] = any(a.get("state") == "verified" for a in actions)
     return run
 
 
 @router.patch("/runs/{run_id}")
-def update_run_progress(run_id: str, payload: RunUpdatePayload):
+def update_run_progress(run_id: str, payload: RunUpdatePayload, request: Request):
     db = get_db()
     run = db.lab_runs.find_one({"run_id": run_id})
     if not run:
         raise HTTPException(status_code=404, detail="run_not_found")
+
+    caller_ip = request.state.source_ip if hasattr(request.state, "source_ip") else (request.client.host if request.client else "127.0.0.1")
+    if not is_same_source(caller_ip, run.get("source_ip", "")):
+        raise HTTPException(status_code=403, detail="access_denied_not_run_owner")
+
+    current_state = run.get("state", "ready")
+    if payload.state:
+        allowed = {
+            "ready": {"running", "cancelled"},
+            "running": {"completed", "failed", "cancelled"},
+            "completed": set(),
+            "failed": set(),
+            "cancelled": set(),
+        }
+        if payload.state != current_state:
+            if payload.state not in allowed.get(current_state, set()):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"invalid_state_transition_{current_state}_to_{payload.state}",
+                )
 
     current_time = now()
     updates: dict = {}
@@ -421,7 +513,7 @@ def update_run_progress(run_id: str, payload: RunUpdatePayload):
         set_fields["state"] = payload.state
         if payload.state == "running" and not run.get("started_at"):
             set_fields["started_at"] = current_time
-        elif payload.state in ("completed", "failed"):
+        elif payload.state in ("completed", "failed", "cancelled"):
             set_fields["ended_at"] = current_time
 
     if payload.stage is not None:
@@ -441,10 +533,22 @@ def update_run_progress(run_id: str, payload: RunUpdatePayload):
 
 
 @router.post("/runs/{run_id}/cancel")
-def cancel_run(run_id: str):
+def cancel_run(run_id: str, request: Request):
     db = get_db()
+    run = db.lab_runs.find_one({"run_id": run_id})
+    if not run:
+        raise HTTPException(status_code=404, detail="run_not_found")
+
+    caller_ip = request.state.source_ip if hasattr(request.state, "source_ip") else (request.client.host if request.client else "127.0.0.1")
+    if not is_same_source(caller_ip, run.get("source_ip", "")):
+        raise HTTPException(status_code=403, detail="access_denied_not_run_owner")
+
+    current_state = run.get("state", "ready")
+    if current_state in ("completed", "failed", "cancelled"):
+        return {"status": current_state, "run_id": run_id, "message": "run_already_finished"}
+
     current_time = now()
-    res = db.lab_runs.update_one(
+    db.lab_runs.update_one(
         {"run_id": run_id},
         {
             "$set": {
@@ -454,6 +558,4 @@ def cancel_run(run_id: str):
             }
         },
     )
-    if res.matched_count == 0:
-        raise HTTPException(status_code=404, detail="run_not_found")
     return {"status": "cancelled", "run_id": run_id}

@@ -721,3 +721,181 @@ def test_scripted_e2e_full_campaign_flow():
     assert r_probe.status_code in (403, 404)
     assert r_probe.headers.get("X-Lab-Event") is not None
 
+
+# --- Phase 2 Verification Tests (BUG-001, BUG-002, BUG-005, BUG-013, BUG-017, BUG-018, BUG-019, BUG-028) ---
+
+def test_bug_002_incident_creation_only_on_finding():
+    db = get_db()
+    # 20 pings -> 0 incidents
+    for _ in range(20):
+        client.get("/lab/ping")
+    assert db.incidents.count_documents({}) == 0
+
+    # 3 failed logins (below threshold 5) -> 0 incidents
+    for i in range(3):
+        client.post("/lab/login", json={"username": f"user_{i}", "password": "wrongpassword"})
+    assert db.incidents.count_documents({}) == 0
+
+    # 2 more failed logins (reaches threshold 5) -> 1 incident
+    for i in range(3, 5):
+        client.post("/lab/login", json={"username": f"user_{i}", "password": "wrongpassword"})
+    assert db.incidents.count_documents({}) == 1
+
+
+def test_bug_013_scenario_params_validation():
+    client.post("/redlab/api/acknowledge", json={"version": "1.0", "accepted": True})
+    # Non-integer param -> 422
+    r_non_int = client.post("/redlab/api/runs", json={"scenario_id": "auth-burst", "params": {"count": "not-an-int"}})
+    assert r_non_int.status_code == 422
+
+    # Out of range param (auth-burst count min=5, max=20) -> 422
+    r_below = client.post("/redlab/api/runs", json={"scenario_id": "auth-burst", "params": {"count": 2}})
+    assert r_below.status_code == 422
+
+    r_above = client.post("/redlab/api/runs", json={"scenario_id": "auth-burst", "params": {"count": 999}})
+    assert r_above.status_code == 422
+
+
+def test_bug_001_and_017_run_lifecycle_and_details():
+    client.post("/redlab/api/acknowledge", json={"version": "1.0", "accepted": True})
+    r_create = client.post("/redlab/api/runs", json={"scenario_id": "auth-burst", "params": {"count": 8}})
+    assert r_create.status_code == 200
+    run_id = r_create.json()["run_id"]
+    assert len(run_id) >= 16  # BUG-019 longer run id (RUN- + 16 hex chars)
+
+    # Initial transition: ready -> running
+    r_running = client.patch(f"/redlab/api/runs/{run_id}", json={"state": "running", "sent": 0})
+    assert r_running.status_code == 200
+
+    # Final transition: running -> completed
+    r_done = client.patch(f"/redlab/api/runs/{run_id}", json={"state": "completed", "sent": 8, "last_status": 200})
+    assert r_done.status_code == 200
+    assert r_done.json()["state"] == "completed"
+    assert r_done.json()["client_reported"]["sent"] == 8
+
+    # Detail check per BUG-017
+    r_detail = client.get(f"/redlab/api/runs/{run_id}")
+    assert r_detail.status_code == 200
+    detail = r_detail.json()
+    assert "expected_rules" in detail
+    assert "is_control" in detail
+    assert detail["is_control"] is False
+    assert "DET-AUTH" in detail["expected_rules"]
+    assert "containment_proposed" in detail
+    assert "containment_applied" in detail
+
+
+def test_bug_005_honest_evaluation_control_vs_burst():
+    db = get_db()
+    client.post("/redlab/api/acknowledge", json={"version": "1.0", "accepted": True})
+
+    # 1. Burst run
+    r1 = client.post("/redlab/api/runs", json={"scenario_id": "auth-burst", "params": {"count": 6}})
+    assert r1.status_code == 200
+    run_id_burst = r1.json()["run_id"]
+    client.patch(f"/redlab/api/runs/{run_id_burst}", json={"state": "running"})
+
+    for i in range(6):
+        client.post(
+            "/lab/login",
+            json={"username": f"attacker_{i}", "password": "SXLAB-AUTH-TEST-7f3a"},
+            headers={"X-Lab-Run-Id": run_id_burst, "X-Lab-Scenario": "auth-burst"},
+        )
+    client.patch(f"/redlab/api/runs/{run_id_burst}", json={"state": "completed", "sent": 6})
+
+    detail_burst = client.get(f"/redlab/api/runs/{run_id_burst}").json()
+    assert "DET-AUTH" in detail_burst["outcome"]["detection"]["rule_ids"]
+
+    # Clear active/ended state cooldown for testing
+    db.lab_runs.delete_many({"run_id": run_id_burst})
+
+    # 2. Negative control run within 60s (recon-below-threshold: 3 requests, no alert)
+    r2 = client.post("/redlab/api/runs", json={"scenario_id": "recon-below-threshold", "params": {"count": 3}})
+    assert r2.status_code == 200
+    run_id_ctrl = r2.json()["run_id"]
+    client.patch(f"/redlab/api/runs/{run_id_ctrl}", json={"state": "running"})
+
+    for path in ["/lab/old", "/lab/test", "/lab/console"]:
+        client.get(
+            path,
+            headers={"X-Lab-Run-Id": run_id_ctrl, "X-Lab-Scenario": "recon-below-threshold"},
+        )
+    client.patch(f"/redlab/api/runs/{run_id_ctrl}", json={"state": "completed", "sent": 3})
+
+    detail_ctrl = client.get(f"/redlab/api/runs/{run_id_ctrl}").json()
+    # Control run must NOT inherit alerts from the earlier burst on same source IP
+    assert detail_ctrl["outcome"]["detection"]["rule_ids"] == []
+    assert detail_ctrl["outcome"]["detection"]["alert_ids"] == []
+
+    # 3. Negative control auth-below-threshold after 60s sliding window
+    set_clock(now() + timedelta(seconds=65))
+    db.lab_runs.delete_many({"run_id": run_id_ctrl})
+
+    r3 = client.post("/redlab/api/runs", json={"scenario_id": "auth-below-threshold", "params": {"count": 3}})
+    assert r3.status_code == 200
+    run_id_auth_ctrl = r3.json()["run_id"]
+    client.patch(f"/redlab/api/runs/{run_id_auth_ctrl}", json={"state": "running"})
+
+    for i in range(3):
+        client.post(
+            "/lab/login",
+            json={"username": f"normal_{i}", "password": "SXLAB-AUTH-TEST-7f3a"},
+            headers={"X-Lab-Run-Id": run_id_auth_ctrl, "X-Lab-Scenario": "auth-below-threshold"},
+        )
+    client.patch(f"/redlab/api/runs/{run_id_auth_ctrl}", json={"state": "completed", "sent": 3})
+
+    detail_auth_ctrl = client.get(f"/redlab/api/runs/{run_id_auth_ctrl}").json()
+    assert detail_auth_ctrl["outcome"]["detection"]["rule_ids"] == []
+    assert detail_auth_ctrl["outcome"]["detection"]["alert_ids"] == []
+
+
+def test_bug_019_run_ownership_and_state_guards():
+    client.post("/redlab/api/acknowledge", json={"version": "1.0", "accepted": True})
+    r = client.post("/redlab/api/runs", json={"scenario_id": "recon-probe", "params": {}})
+    run_id = r.json()["run_id"]
+
+    # Invalid state transition: ready -> completed (must transition to running first)
+    r_bad = client.patch(f"/redlab/api/runs/{run_id}", json={"state": "completed"})
+    assert r_bad.status_code == 400
+
+    # Valid transition to completed
+    client.patch(f"/redlab/api/runs/{run_id}", json={"state": "running"})
+    client.patch(f"/redlab/api/runs/{run_id}", json={"state": "completed"})
+
+    # Cancel on finished run never overwrites completed state
+    r_cancel = client.post(f"/redlab/api/runs/{run_id}/cancel")
+    assert r_cancel.status_code == 200
+    assert r_cancel.json()["status"] == "completed"
+
+    detail = client.get(f"/redlab/api/runs/{run_id}").json()
+    assert detail["state"] == "completed"
+
+
+def test_bug_018_terms_versioning():
+    db = get_db()
+    # If version in DB does not match terms.md version (or not accepted) -> 428
+    db.acknowledgements.delete_many({})
+    db.acknowledgements.insert_one({"source_ip": "testclient", "version": "0.9", "accepted": True})
+
+    r = client.post("/redlab/api/runs", json={"scenario_id": "auth-burst"})
+    assert r.status_code == 428
+
+
+def test_bug_028_concurrent_open_incident_creation():
+    import concurrent.futures
+    from app.incidents import get_or_create_open_incident
+
+    # Concurrent calls to get_or_create_open_incident from multiple threads
+    ip = "192.168.100.50"
+    db = get_db()
+    db.incidents.delete_many({"source_ip": ip})
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+        results = list(ex.map(lambda _: get_or_create_open_incident(ip), range(8)))
+
+    # All returned incident IDs must be identical, exactly 1 incident created
+    incident_ids = {r["incident_id"] for r in results}
+    assert len(incident_ids) == 1
+    assert db.incidents.count_documents({"source_ip": ip}) == 1
+
+

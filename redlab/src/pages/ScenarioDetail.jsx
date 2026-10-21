@@ -39,6 +39,7 @@ export function ScenarioDetail() {
   // Acceptable-use acknowledgement modal state
   const [ackModalOpen, setAckModalOpen] = useState(false);
   const [ackChecked, setAckChecked] = useState(false);
+  const [termsVersion, setTermsVersion] = useState("1.0");
 
   const runnerRef = useRef(null);
 
@@ -55,7 +56,7 @@ export function ScenarioDetail() {
         setRunning(false);
       },
       onError: (err) => {
-        setRunError(err.message || "Execution encountered an error.");
+        setRunError(err.message || "Execution encountered an error");
         setRunning(false);
       },
     });
@@ -90,6 +91,11 @@ export function ScenarioDetail() {
 
   useEffect(() => {
     fetchScenario();
+    redlabApi.getStatus().then((st) => {
+      if (st && st.terms_version) {
+        setTermsVersion(st.terms_version);
+      }
+    }).catch(() => {});
   }, [id]);
 
   const handleTargetChange = (val) => {
@@ -106,24 +112,29 @@ export function ScenarioDetail() {
       setTargetError("Safety violation: Target must be localhost or private RFC1918 subnet.");
       return;
     }
-    // Check if acknowledgement has been recorded in localStorage
-    const hasAcknowledged = localStorage.getItem("sx_redlab_ack") === "true";
+    // Check if acknowledgement has been recorded in localStorage for current terms version
+    const hasAcknowledged = localStorage.getItem(`sx_redlab_ack_${termsVersion}`) === "true";
     if (!hasAcknowledged) {
       setAckChecked(false);
       setAckModalOpen(true);
       return;
     }
-    executeRun(true);
+    executeRun();
   };
 
-  const handleConfirmAcknowledgement = () => {
+  const handleConfirmAcknowledgement = async () => {
     if (!ackChecked) return;
-    localStorage.setItem("sx_redlab_ack", "true");
-    setAckModalOpen(false);
-    executeRun(true);
+    try {
+      await redlabApi.acknowledge({ version: termsVersion, accepted: true });
+      localStorage.setItem(`sx_redlab_ack_${termsVersion}`, "true");
+      setAckModalOpen(false);
+      executeRun();
+    } catch (err) {
+      setRunError(err.message || "Failed to record terms acknowledgement.");
+    }
   };
 
-  const executeRun = async (acknowledge) => {
+  const executeRun = async () => {
     setRunning(true);
     setRunError(null);
     setReconciliation(null);
@@ -134,9 +145,17 @@ export function ScenarioDetail() {
         ...paramValues,
         target,
       };
-      await runnerRef.current.runScenario(scenario.id, runParams, acknowledge);
+      await runnerRef.current.runScenario(scenario.id, runParams);
     } catch (err) {
       console.warn("Run error:", err);
+      if (err.status === 428) {
+        localStorage.removeItem(`sx_redlab_ack_${termsVersion}`);
+        setAckChecked(false);
+        setAckModalOpen(true);
+      } else {
+        setRunError(err.message || "Execution failed");
+      }
+      setRunning(false);
     }
   };
 

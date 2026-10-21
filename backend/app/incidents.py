@@ -1,5 +1,6 @@
 # Incident correlation, lifecycle, and consolidated logs per SPEC §5, §8, §9
 import secrets
+import threading
 from datetime import timedelta
 from typing import Any
 
@@ -12,6 +13,7 @@ from app.risk import evaluate_risk, get_risk_level
 from app.rules import Finding
 
 SEVERITY_ORDER = {"low": 0, "medium": 1, "high": 2, "critical": 3}
+_incident_lock = threading.Lock()
 
 
 def count_prior_incidents(source_ip: str, current_incident_id: str | None = None) -> int:
@@ -26,10 +28,11 @@ def count_prior_incidents(source_ip: str, current_incident_id: str | None = None
     return db.incidents.count_documents(query)
 
 
-def get_or_create_open_incident(source_ip: str, run_id: str | None = None) -> dict:
-    """Find an active open/investigating/contained incident within CORRELATION_WINDOW_MINUTES,
+def find_open_incident(source_ip: str, run_id: str | None = None) -> dict | None:
+    """Find an active open/investigating/contained incident within CORRELATION_WINDOW_MINUTES.
 
-    or create a new incident with full initialisation.
+    If found, increments occurrence_total and refreshes last_seen, then returns it.
+    If not found, returns None without creating a new incident.
     """
     db = get_db()
     current_time = now()
@@ -52,33 +55,49 @@ def get_or_create_open_incident(source_ip: str, run_id: str | None = None) -> di
         incident["last_seen"] = current_time
         return incident
 
-    # Count prior incidents for history factor
-    prior_count = count_prior_incidents(source_ip)
-    incident_id = f"INC-{secrets.token_hex(4).upper()}"
+    return None
 
-    new_doc = {
-        "incident_id": incident_id,
-        "source_ip": source_ip,
-        "status": "open",
-        "severity": "low",
-        "risk_score": 0,
-        "risk_factors": [],
-        "categories": [],
-        "rule_ids": [],
-        "run_ids": [run_id] if run_id else [],
-        "technique_ids": [],
-        "asset_id": "asset-lab-decoy",
-        "first_seen": current_time,
-        "last_seen": current_time,
-        "occurrence_total": 1,
-        "notes": [],
-        "response_state": "none",
-    }
-    db.incidents.insert_one(new_doc)
 
-    # Initialise consolidated incident log per SPEC §9
-    init_incident_log(incident_id, current_time)
-    return new_doc
+def get_or_create_open_incident(source_ip: str, run_id: str | None = None) -> dict:
+    """Find an active open/investigating/contained incident within CORRELATION_WINDOW_MINUTES,
+
+    or create a new incident with full initialisation. Thread-safe.
+    """
+    with _incident_lock:
+        db = get_db()
+        current_time = now()
+
+        existing = find_open_incident(source_ip, run_id)
+        if existing:
+            return existing
+
+        # Count prior incidents for history factor
+        prior_count = count_prior_incidents(source_ip)
+        incident_id = f"INC-{secrets.token_hex(4).upper()}"
+
+        new_doc = {
+            "incident_id": incident_id,
+            "source_ip": source_ip,
+            "status": "open",
+            "severity": "low",
+            "risk_score": 0,
+            "risk_factors": [],
+            "categories": [],
+            "rule_ids": [],
+            "run_ids": [run_id] if run_id else [],
+            "technique_ids": [],
+            "asset_id": "asset-lab-decoy",
+            "first_seen": current_time,
+            "last_seen": current_time,
+            "occurrence_total": 1,
+            "notes": [],
+            "response_state": "none",
+        }
+        db.incidents.insert_one(new_doc)
+
+        # Initialise consolidated incident log per SPEC §9
+        init_incident_log(incident_id, current_time)
+        return new_doc
 
 
 def init_incident_log(incident_id: str, current_time) -> None:
@@ -113,14 +132,15 @@ def init_incident_log(incident_id: str, current_time) -> None:
 def compute_incident_totals(incident_id: str, source_ip: str) -> dict[str, int]:
     """Calculate the five separate totals per SPEC §9."""
     db = get_db()
-    # 1. Observed total from incident
-    inc = db.incidents.find_one({"incident_id": incident_id})
-    observed_total = inc.get("occurrence_total", 0) if inc else 0
-
     # 2. Event groups and 3. Samples
     event_groups = list(db.events.find({"incident_id": incident_id}))
     groups_count = len(event_groups)
     samples_count = sum(len(ev.get("samples", [])) for ev in event_groups)
+    total_from_events = sum(ev.get("occurrence_count", 1) for ev in event_groups)
+
+    # 1. Observed total from incident
+    inc = db.incidents.find_one({"incident_id": incident_id})
+    observed_total = max(inc.get("occurrence_total", 0) if inc else 0, total_from_events)
 
     # 4. Alerts
     alerts_count = db.alerts.count_documents({"incident_id": incident_id})
@@ -251,6 +271,7 @@ def record_finding(
     finding: Finding,
     evidence_event_id: str,
     latency_ms: float = 0.0,
+    run_id: str | None = None,
 ) -> dict:
     """Record or update alert with unique (incident_id, rule_id) constraint.
 
@@ -298,7 +319,7 @@ def record_finding(
 
     db.alerts.update_one(
         alert_filter,
-        {"$push": {"evidence_event_ids": {"$slice": -20}}},
+        {"$push": {"evidence_event_ids": {"$each": [], "$slice": -20}}},
     )
 
     # Promote incident severity if finding is higher
@@ -322,6 +343,14 @@ def record_finding(
     # Recompute risk and refresh consolidated incident log
     updated_inc = refresh_incident_state(incident_id)
     alert_doc = db.alerts.find_one(alert_filter, {"_id": 0})
+
+    if run_id:
+        db.alerts.update_one(alert_filter, {"$addToSet": {"run_ids": run_id}})
+        if alert_doc and "alert_id" in alert_doc:
+            db.lab_runs.update_one(
+                {"run_id": run_id},
+                {"$addToSet": {"touched_alert_ids": alert_doc["alert_id"]}},
+            )
 
     # Publish SSE events per SPEC §6 step 8
     try:

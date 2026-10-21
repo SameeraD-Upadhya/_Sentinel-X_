@@ -104,33 +104,14 @@ export class ScenarioRunner {
     let clientStepResults = [];
 
     try {
-      // Step 1: Pre-emptively acknowledge if acknowledge flag set
-      if (acknowledge) {
-        try {
-          await redlabApi.acknowledge({ version: "1.0", accepted: true });
-        } catch (ackErr) {
-          console.warn("Pre-run acknowledgement error:", ackErr);
-        }
-      }
-
       // Step 2: Create Run on Backend per SPEC §10
       const payload = {
         scenario_id: scenarioId,
         params: parameters,
         parameters,
-        acknowledge: Boolean(acknowledge),
       };
 
-      try {
-        runRecord = await redlabApi.createRun(payload);
-      } catch (createErr) {
-        if (createErr.status === 428) {
-          await redlabApi.acknowledge({ version: "1.0", accepted: true });
-          runRecord = await redlabApi.createRun(payload);
-        } else {
-          throw createErr;
-        }
-      }
+      runRecord = await redlabApi.createRun(payload);
 
       this.currentRunId = runRecord.run_id;
       let plan = runRecord.plan || [];
@@ -255,7 +236,7 @@ export class ScenarioRunner {
 
         // Periodically update progress on server
         if (clientSentCount % 5 === 0 || clientSentCount === plan.length) {
-          redlabApi.updateRun(this.currentRunId, { sent_requests: clientSentCount }).catch(() => {});
+          redlabApi.updateRun(this.currentRunId, { sent: clientSentCount }).catch(() => {});
         }
 
         this.onProgress({
@@ -270,9 +251,20 @@ export class ScenarioRunner {
       // Step 4: Wait brief window for backend detection engine to complete correlation
       await new Promise((r) => setTimeout(r, 600));
 
+      // Send final state PATCH per BUG-001
+      try {
+        await redlabApi.updateRun(this.currentRunId, {
+          state: "completed",
+          sent: clientSentCount,
+          last_status: clientStepResults[clientStepResults.length - 1]?.status ?? 200,
+        });
+      } catch (patchErr) {
+        console.warn("Failed to PATCH completed run state:", patchErr);
+      }
+
       // Step 5: Fetch Final Run State & Perform 3-Line Reconciliation per SPEC §15
       const finalRun = await redlabApi.getRun(this.currentRunId);
-      const serverObserved = finalRun.observed?.requests ?? finalRun.observed_requests ?? finalRun.sent_requests ?? clientSentCount;
+      const serverObserved = finalRun.observed?.requests ?? finalRun.observed_requests ?? clientSentCount;
       const mismatch = clientSentCount !== serverObserved;
       const rulesFired = finalRun.outcome?.detection?.rule_ids ?? finalRun.rules_fired ?? [];
       const alertsCount = finalRun.outcome?.detection?.alert_ids?.length ?? (finalRun.outcome?.detection?.incident_id ? 1 : 0) ?? finalRun.alerts_count ?? 0;
@@ -299,8 +291,9 @@ export class ScenarioRunner {
         },
         // Line 3: Response
         line3_response: {
-          containmentProposed: Boolean(finalRun.outcome?.response?.blocked || finalRun.containment_proposed),
-          containmentApplied: Boolean(finalRun.outcome?.response?.blocked || finalRun.containment_applied),
+          containmentProposed: Boolean(finalRun.containment_proposed || finalRun.outcome?.response?.blocked),
+          containmentApplied: Boolean(finalRun.containment_applied || finalRun.outcome?.response?.blocked),
+          containmentVerified: Boolean(finalRun.containment_verified || finalRun.outcome?.response?.verified),
           sourceIp: finalRun.source_ip,
         },
         stepResults: clientStepResults,

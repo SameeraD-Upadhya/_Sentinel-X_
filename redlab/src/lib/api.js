@@ -56,6 +56,7 @@ export const redlabApi = {
   // Lab Health & Source IP resolution
   getHealth: () => redlabFetch("/lab/health"),
   getWhoAmI: () => redlabFetch("/lab/whoami"),
+  getStatus: () => redlabFetch("/redlab/api/status"),
 
   // Scenario Library
   getScenarios: () => redlabFetch("/redlab/api/scenarios"),

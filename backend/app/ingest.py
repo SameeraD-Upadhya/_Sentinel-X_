@@ -11,7 +11,7 @@ from pymongo.errors import ConnectionFailure, ServerSelectionTimeoutError
 from app.clock import now
 from app.config import settings
 from app.database import get_db
-from app.incidents import get_or_create_open_incident, record_finding
+from app.incidents import find_open_incident, get_or_create_open_incident, record_finding
 from app.rules import (
     DECOY_PATHS,
     GENERIC_INJECTION_SHAPES,
@@ -257,9 +257,9 @@ def process_lab_request(
     if username:
         sample["username"] = username[:32]
 
-    # Open incident lookup for association
-    incident = get_or_create_open_incident(source_ip, run_id)
-    incident_id = incident.get("incident_id")
+    # Open incident lookup for association: attach to open incident if one exists
+    incident = find_open_incident(source_ip, run_id)
+    incident_id = incident.get("incident_id") if incident else None
 
     event_upsert = {
         "$inc": {"occurrence_count": 1},
@@ -312,7 +312,7 @@ def process_lab_request(
 
     # 8. Evaluate rules
     window_reader = create_window_reader()
-    current_categories = set(incident.get("categories", []))
+    current_categories = set(incident.get("categories", [])) if incident else set()
 
     ctx = RuleContext(
         source_ip=source_ip,
@@ -331,16 +331,47 @@ def process_lab_request(
     findings = evaluate_rules(ctx)
     latency_ms = round((time.monotonic() - receipt_time) * 1000, 2)
 
-    for f in findings:
-        record_finding(incident, f, evidence_event_id=fingerprint, latency_ms=latency_ms)
-        # Update event's severity and rule_ids
-        db.events.update_one(
-            {"_id": fingerprint},
-            {
-                "$addToSet": {"rule_ids": f.rule_id},
-                "$set": {"severity": f.severity},
-            },
-        )
+    if findings:
+        if not incident:
+            prior_events = list(db.events.find({
+                "source_ip": source_ip,
+                "incident_id": None,
+                "last_seen": {"$gte": current_time - timedelta(minutes=settings.CORRELATION_WINDOW_MINUTES)},
+            }))
+            prior_count = sum(ev.get("occurrence_count", 1) for ev in prior_events)
+            incident = get_or_create_open_incident(source_ip, run_id)
+            incident_id = incident.get("incident_id")
+            if prior_count > 0:
+                db.incidents.update_one(
+                    {"incident_id": incident_id},
+                    {"$inc": {"occurrence_total": prior_count}},
+                )
+                db.incident_logs.update_one(
+                    {"incident_id": incident_id},
+                    {"$inc": {"totals.observed": prior_count}},
+                )
+            # Retroactively associate recent events from this source IP that had no incident
+            db.events.update_many(
+                {
+                    "source_ip": source_ip,
+                    "incident_id": None,
+                    "last_seen": {"$gte": current_time - timedelta(minutes=settings.CORRELATION_WINDOW_MINUTES)},
+                },
+                {"$set": {"incident_id": incident_id}},
+            )
+
+        for f in findings:
+            cat_norm = f.category.replace(" ", "_")
+            if f.category in ("multi-stage", "request rate") or cat_norm in categories or f.category in categories:
+                record_finding(incident, f, evidence_event_id=fingerprint, latency_ms=latency_ms, run_id=run_id)
+                # Update event's severity and rule_ids
+                db.events.update_one(
+                    {"_id": fingerprint},
+                    {
+                        "$addToSet": {"rule_ids": f.rule_id},
+                        "$set": {"severity": f.severity, "incident_id": incident_id},
+                    },
+                )
 
     # Verification on subsequent blocked request per SPEC §6 step 3 & §10
     if action == "blocked":

@@ -129,9 +129,9 @@ export function RunHistory() {
                   </td>
                   <td className="px-3.5 py-3">{formatOutcome(r)}</td>
                   <td className="px-3.5 py-3 font-mono">
-                    <span className="text-text">{r.sent_requests ?? r.plan?.length ?? 0}</span>
+                    <span className="text-text">{r.client_reported?.sent ?? r.sent_requests ?? r.plan?.length ?? 0}</span>
                     <span className="text-muted"> / </span>
-                    <span className="text-neon">{r.observed_requests ?? 0}</span>
+                    <span className="text-neon">{r.observed?.requests ?? r.observed_requests ?? 0}</span>
                   </td>
                   <td className="px-3.5 py-3 font-mono">
                     {r.rules_fired && r.rules_fired.length > 0 ? (

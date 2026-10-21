@@ -1,27 +1,84 @@
+# Environment variables & secrets
 .env
 .env.*
 !.env.example
+*.env
+*.pem
+*.key
+*.cert
+*.crt
+*.pfx
+*.p12
+*.secrets.*
+secrets.json
+credentials.json
+id_rsa*
+
+# Python caches, virtual environments & compiled files
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
+*.so
+.Python
 backend/venv/
 backend/.venv/
+venv/
+.venv/
+env/
+.pytest_cache/
+backend/.pytest_cache/
+.ruff_cache/
+backend/.ruff_cache/
+.coverage
+coverage/
+htmlcov/
+*.cover
+
+# Node / Frontend build outputs & dependencies
 node_modules/
+*/node_modules/
 defense-center/dist/
 redlab/dist/
+dist/
+.vite/
+*/.vite/
 
-# Operating rules & prompt packs
+# Database files & local logs
+*.sqlite
+*.sqlite3
+*.db
+*.log
+logs/
+*.bak
+*.backup
+*.old
+*.orig
+
+# Operating rules, agent instructions, workflows & prompt packs
 ponytail.md
 *ponytail*
-*PROMPTS*.md
-*prompts*.md
+*PROMPT*
+*prompt*
+*prompts*
+*PROMPTS*
+.agents/
+.claude/
+.gemini/
 *antigravity_pack*
-SENTINEL-X_MASTER_AND_PHASE_PROMPTS.md
-SENTINEL-X_MASTER_AND_PHASE_PROMPTS_v2.md
-SENTINEL-X_v2_antigravity_pack/
-SENTINEL-X_improvement_pack/
 *improvement_pack*
 *IMPROVEMENT_PACK*
-SENTINEL-X_IMPROVEMENT_PACK_FULL.md
+SENTINEL-X_MASTER_AND_PHASE_PROMPTS*
+SENTINEL-X_IMPROVEMENT_PACK_FULL*
 START-HERE.md
 *START-HERE*
 *START_HERE*
+docs/improve/
+
+# IDE, OS & Editor artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+*~

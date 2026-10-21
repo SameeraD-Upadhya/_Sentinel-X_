@@ -54,39 +54,34 @@ export default function AuditLogs() {
     {
       header: "Timestamp",
       field: "ts",
-      accessor: "ts",
       render: (val) => <TimeCell isoTime={val} />,
     },
     {
       header: "Actor",
       field: "actor",
-      accessor: "actor",
       render: (val) => (
         <span className="font-mono text-xs font-semibold text-text bg-raised px-2 py-0.5 rounded border border-border">
-          {val}
+          {val || "system"}
         </span>
       ),
     },
     {
       header: "Action",
       field: "action",
-      accessor: "action",
       render: (val) => (
         <span className="font-mono text-xs text-accent uppercase font-bold tracking-wider">
-          {val}
+          {val || "—"}
         </span>
       ),
     },
     {
       header: "Target",
       field: "target",
-      accessor: "target",
       render: (val) => <span className="font-mono text-xs text-muted">{val || "—"}</span>,
     },
     {
       header: "Outcome",
       field: "outcome",
-      accessor: "outcome",
       render: (val) => (
         <div className="flex items-center gap-1.5 text-xs font-medium">
           {val === "success" ? (
@@ -97,7 +92,7 @@ export default function AuditLogs() {
           ) : (
             <>
               <XCircle className="w-3.5 h-3.5 text-critical" />
-              <span className="text-critical capitalize">{val}</span>
+              <span className="text-critical capitalize">{val || "failed"}</span>
             </>
           )}
         </div>
@@ -106,15 +101,13 @@ export default function AuditLogs() {
     {
       header: "Source IP",
       field: "source_ip",
-      accessor: "source_ip",
       render: (val) => <IpCell ip={val} />,
     },
     {
       header: "Details",
       field: "detail",
-      accessor: "detail",
       render: (val) => {
-        if (!val || Object.keys(val).length === 0) return <span className="text-muted text-xs">—</span>;
+        if (!val || typeof val !== "object" || Object.keys(val).length === 0) return <span className="text-muted text-xs">—</span>;
         return (
           <pre className="font-mono text-[10px] text-muted max-w-xs truncate bg-raised p-1 rounded border border-border/40">
             {JSON.stringify(val)}
@@ -218,7 +211,7 @@ export default function AuditLogs() {
         />
       ) : (
         <div className="space-y-3">
-          <DataTable columns={columns} data={logs} />
+          <DataTable columns={columns} data={logs} rowKey={(r, i) => r._id || `${r.ts}_${r.action}_${i}`} />
 
           {/* Pagination */}
           <div className="flex items-center justify-between text-xs text-muted pt-2 border-t border-border px-1">

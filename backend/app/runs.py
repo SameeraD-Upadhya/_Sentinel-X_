@@ -1,13 +1,13 @@
 # REDLAB Run Lifecycle and API routes per SPEC §3, §10, and §13
 import ipaddress
 import secrets
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
 
-from app.clock import now
+from app.clock import as_utc, now
 from app.config import settings
 from app.database import get_db
 from app.scenarios import SCENARIOS, get_scenario
@@ -190,9 +190,7 @@ def acknowledge_terms(request: Request, payload: AcknowledgePayload):
 def create_run(request: Request, payload: RunCreatePayload):
     db = get_db()
     source_ip = request.state.source_ip if hasattr(request.state, "source_ip") else request.client.host
-    current_time = now()
-    if current_time.tzinfo is None:
-        current_time = current_time.replace(tzinfo=timezone.utc)
+    current_time = as_utc(now())
 
     # 1. Target validation (server-side, §3)
     if not settings.LAB_ALLOW_NON_PRIVATE_TARGETS:
@@ -229,9 +227,7 @@ def create_run(request: Request, payload: RunCreatePayload):
     })
     if active:
         # Check watchdog expiration
-        created_at = active.get("created_at", current_time)
-        if created_at and created_at.tzinfo is None:
-            created_at = created_at.replace(tzinfo=timezone.utc)
+        created_at = as_utc(active.get("created_at", current_time))
         if (current_time - created_at).total_seconds() > settings.LAB_MAX_DURATION_SECONDS:
             db.lab_runs.update_one(
                 {"_id": active["_id"]},
@@ -246,9 +242,7 @@ def create_run(request: Request, payload: RunCreatePayload):
         sort=[("ended_at", -1)],
     )
     if last_run and last_run.get("ended_at"):
-        ended_at = last_run["ended_at"]
-        if ended_at and ended_at.tzinfo is None:
-            ended_at = ended_at.replace(tzinfo=timezone.utc)
+        ended_at = as_utc(last_run["ended_at"])
         elapsed = (current_time - ended_at).total_seconds()
         if elapsed < settings.LAB_COOLDOWN_SECONDS:
             remaining = int(settings.LAB_COOLDOWN_SECONDS - elapsed)
@@ -337,9 +331,7 @@ def evaluate_run_outcome(run: dict) -> dict:
     db = get_db()
     run_id = run["run_id"]
     source_ip = run["source_ip"]
-    created_at = run.get("created_at")
-    if created_at and created_at.tzinfo is None:
-        created_at = created_at.replace(tzinfo=timezone.utc)
+    created_at = as_utc(run.get("created_at"))
 
     # Find alerts linked to this run or source in that time window
     alerts = list(
@@ -390,14 +382,10 @@ def get_run_detail(run_id: str):
         raise HTTPException(status_code=404, detail="run_not_found")
 
     # Watchdog timeout check
-    current_time = now()
-    if current_time.tzinfo is None:
-        current_time = current_time.replace(tzinfo=timezone.utc)
+    current_time = as_utc(now())
 
     if run.get("state") == "running":
-        started = run.get("started_at") or run.get("created_at")
-        if started and started.tzinfo is None:
-            started = started.replace(tzinfo=timezone.utc)
+        started = as_utc(run.get("started_at") or run.get("created_at"))
         timeout_sec = run.get("limits", {}).get("timeout_seconds", settings.LAB_MAX_DURATION_SECONDS)
         if started and (current_time - started).total_seconds() > timeout_sec:
             db.lab_runs.update_one(

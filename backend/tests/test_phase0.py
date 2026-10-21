@@ -67,3 +67,38 @@ def test_health_mongo_down_and_recovery(monkeypatch):
     assert data_recovered["api"] == "ok"
     assert data_recovered["mongo"] == "ok"
 
+
+def test_pymongo_error_returns_503(monkeypatch):
+    from pymongo.errors import ServerSelectionTimeoutError
+    import app.runs as runs_mod
+
+    def mock_get_db():
+        raise ServerSelectionTimeoutError("MongoDB connection lost")
+
+    monkeypatch.setattr(runs_mod, "get_db", mock_get_db)
+
+    r = client.get("/redlab/api/runs/nonexistent-run")
+    assert r.status_code == 503
+    assert r.json().get("error") == "database_unavailable"
+
+
+def test_indexes_present_and_unique():
+    db = get_db()
+    init_db()
+
+    idx_incident_logs = list(db.incident_logs.list_indexes())
+    assert any(i.get("name") == "incident_id_1" and i.get("unique") for i in idx_incident_logs)
+
+    idx_assets = list(db.assets.list_indexes())
+    assert any(i.get("name") == "asset_id_1" and i.get("unique") for i in idx_assets)
+
+    idx_response = list(db.response_actions.list_indexes())
+    assert any(i.get("name") == "action_id_1" and i.get("unique") for i in idx_response)
+    assert any(i.get("name") == "state_1_created_at_1" for i in idx_response)
+
+    idx_threat = list(db.threat_indicators.list_indexes())
+    assert any(i.get("name") == "type_1_indicator_1" and i.get("unique") for i in idx_threat)
+
+    idx_ack = list(db.acknowledgements.list_indexes())
+    assert any(i.get("name") == "source_ip_1_version_1" and i.get("unique") for i in idx_ack)
+

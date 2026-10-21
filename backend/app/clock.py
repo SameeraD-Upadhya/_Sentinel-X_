@@ -20,3 +20,11 @@ def set_clock(dt: datetime) -> None:
 def reset_clock() -> None:
     global _frozen_time
     _frozen_time = None
+
+
+def as_utc(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)

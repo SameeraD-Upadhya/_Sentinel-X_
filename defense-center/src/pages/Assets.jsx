@@ -121,44 +121,39 @@ export default function Assets() {
     {
       header: "Asset ID / Name",
       field: "asset_id",
-      accessor: "asset_id",
       render: (val, row) => (
         <div>
-          <div className="font-semibold text-text">{row.name}</div>
-          <div className="font-mono text-[11px] text-muted">{val}</div>
+          <div className="font-semibold text-text">{row?.name || "—"}</div>
+          <div className="font-mono text-[11px] text-muted">{val || row?.asset_id || "—"}</div>
         </div>
       ),
     },
     {
       header: "Kind",
       field: "kind",
-      accessor: "kind",
       render: (val) => (
         <span className="font-mono text-xs uppercase px-2 py-0.5 rounded bg-raised border border-border text-muted">
-          {val}
+          {val || "—"}
         </span>
       ),
     },
     {
       header: "Address / Host",
       field: "address",
-      accessor: "address",
-      render: (val) => <span className="font-mono text-xs text-text">{val}</span>,
+      render: (val) => <span className="font-mono text-xs text-text">{val || "—"}</span>,
     },
     {
       header: "Criticality",
       field: "criticality",
-      accessor: "criticality",
       render: (val) => <SeverityChip severity={val} />,
     },
     {
       header: "Created",
       field: "created_at",
-      accessor: "created_at",
       render: (val, row) => (
         <div>
-          <TimeCell isoTime={val} />
-          <div className="text-[10px] text-muted">by {row.created_by || "system"}</div>
+          <TimeCell isoTime={val || row?.created_at} />
+          <div className="text-[10px] text-muted">by {row?.created_by || "system"}</div>
         </div>
       ),
     },
@@ -167,7 +162,6 @@ export default function Assets() {
           {
             header: "Actions",
             field: "actions",
-            accessor: "actions",
             render: (_, row) => (
               <div className="flex items-center gap-2">
                 <button
@@ -259,7 +253,7 @@ export default function Assets() {
           }
         />
       ) : (
-        <DataTable columns={columns} data={filteredAssets} />
+        <DataTable columns={columns} data={filteredAssets} rowKey="asset_id" />
       )}
 
       {/* Create / Edit Modal */}

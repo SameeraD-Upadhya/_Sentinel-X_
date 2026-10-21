@@ -7,6 +7,7 @@ from app.clock import now
 _client: MongoClient | None = None
 _db = None
 _mongo_ok = False
+_initialized = False
 
 
 def get_client() -> MongoClient:
@@ -24,6 +25,8 @@ def get_db():
     global _db
     if _db is None:
         _db = get_client()[settings.MONGODB_DATABASE]
+    if not _initialized and ping_mongo():
+        init_db()
     return _db
 
 
@@ -44,10 +47,14 @@ def ping_mongo() -> bool:
 
 def init_db() -> bool:
     """Idempotent: ping, create indexes for Phase-0 collections, seed settings docs."""
+    global _initialized
     if not ping_mongo():
         return False
 
-    db = get_db()
+    global _db
+    if _db is None:
+        _db = get_client()[settings.MONGODB_DATABASE]
+    db = _db
 
     # Settings docs (upsert so idempotent)
     db.settings.update_one(
@@ -96,13 +103,28 @@ def init_db() -> bool:
     db.lab_runs.create_index([("source_ip", ASCENDING), ("created_at", ASCENDING)])
     db.blocked_sources.create_index([("source_ip", ASCENDING)], unique=True)
 
+    # Additional collection indexes per BUG-007
+    db.incident_logs.create_index([("incident_id", ASCENDING)], unique=True)
+    db.assets.create_index([("asset_id", ASCENDING)], unique=True)
+    db.response_actions.create_index([("action_id", ASCENDING)], unique=True)
+    db.response_actions.create_index([("state", ASCENDING), ("created_at", ASCENDING)])
+    try:
+        db.threat_indicators.drop_index("type_1_value_1")
+    except Exception:
+        pass
+    db.threat_indicators.create_index([("type", ASCENDING), ("indicator", ASCENDING)], unique=True)
+    # acknowledgements: tracks terms acceptance per source IP (§3, §10)
+    db.acknowledgements.create_index([("source_ip", ASCENDING), ("version", ASCENDING)], unique=True)
+
+    _initialized = True
     return True
 
 
 def close_db():
-    global _client, _db, _mongo_ok
+    global _client, _db, _mongo_ok, _initialized
     if _client:
         _client.close()
     _client = None
     _db = None
     _mongo_ok = False
+    _initialized = False

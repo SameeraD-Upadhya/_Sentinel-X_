@@ -17,7 +17,9 @@ if (-not $mongoConn.TcpTestSucceeded) {
     Start-Sleep -Seconds 2
     $mongoConn = Test-NetConnection -ComputerName 127.0.0.1 -Port 27017 -WarningAction SilentlyContinue
     if (-not $mongoConn.TcpTestSucceeded) {
-        Write-Host "[!] Warning: MongoDB is not running on 127.0.0.1:27017. Please ensure MongoDB is started." -ForegroundColor Red
+        Write-Host "[!] Error: MongoDB is not running on 127.0.0.1:27017. SENTINEL-X requires MongoDB to start." -ForegroundColor Red
+        Write-Host "Please start your MongoDB service or container, then re-run this script." -ForegroundColor Yellow
+        exit 1
     } else {
         Write-Host "[+] MongoDB service started successfully." -ForegroundColor Green
     }
@@ -25,13 +27,27 @@ if (-not $mongoConn.TcpTestSucceeded) {
     Write-Host "[+] Local MongoDB active on port 27017" -ForegroundColor Green
 }
 
-# 1. Clear any dangling listeners on ports 8000 and 9000
+# 1. Clear any dangling listeners on ports 8000 and 9000 (only this project's processes)
 foreach ($port in @(8000, 9000)) {
     $existing = Get-NetTCPConnection -LocalPort $port -ErrorAction SilentlyContinue
     if ($existing) {
         foreach ($p in $existing) {
-            if ($p.OwningProcess -gt 0) {
-                Stop-Process -Id $p.OwningProcess -Force -ErrorAction SilentlyContinue
+            $pidToTest = $p.OwningProcess
+            if ($pidToTest -gt 0) {
+                $cimProc = Get-CimInstance Win32_Process -Filter "ProcessId = $pidToTest" -ErrorAction SilentlyContinue
+                $cmdLine = if ($cimProc -and $cimProc.CommandLine) { $cimProc.CommandLine } else { "" }
+                $procName = if ($cimProc) { $cimProc.Name } else { "PID $pidToTest" }
+
+                $isSentinelProc = $cmdLine -match "uvicorn" -or $cmdLine -match "redlab_server" -or $cmdLine -match "vite" -or $cmdLine -match "_Sentinel-X_"
+                if ($isSentinelProc) {
+                    Write-Host "[*] Stopping previous SENTINEL-X process ($procName, PID $pidToTest) on port $port..." -ForegroundColor Yellow
+                    Stop-Process -Id $pidToTest -Force -ErrorAction SilentlyContinue
+                } else {
+                    Write-Host "[!] Port $port is already in use by unrelated process: $procName (PID: $pidToTest)." -ForegroundColor Red
+                    Write-Host "Command line: $cmdLine" -ForegroundColor Yellow
+                    Write-Host "Please free port $port manually or terminate that process, then retry." -ForegroundColor Yellow
+                    exit 1
+                }
             }
         }
     }

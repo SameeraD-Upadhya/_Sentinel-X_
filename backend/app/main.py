@@ -3,7 +3,9 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from pymongo.errors import PyMongoError
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.clock import now
@@ -75,14 +77,21 @@ class GateMiddleware(BaseHTTPMiddleware):
         # 5. Kill switch and reset guard on /lab/* (excluding /lab/whoami and /lab/health)
         path = request.url.path.rstrip("/")
         if path.startswith("/lab") and path not in ("/lab/whoami", "/lab/health"):
-            db = get_db()
-            lab_settings = db.settings.find_one({"_id": "lab"}) or {}
-            lab_enabled = lab_settings.get("lab_enabled", True)
-            reset_in_progress = lab_settings.get("reset_in_progress", False)
+            try:
+                db = get_db()
+                lab_settings = db.settings.find_one({"_id": "lab"}) or {}
+                lab_enabled = lab_settings.get("lab_enabled", True)
+                reset_in_progress = lab_settings.get("reset_in_progress", False)
 
-            if not lab_enabled or reset_in_progress:
+                if not lab_enabled or reset_in_progress:
+                    return Response(
+                        content='{"error":"lab_disabled"}',
+                        status_code=503,
+                        media_type="application/json",
+                    )
+            except PyMongoError:
                 return Response(
-                    content='{"error":"lab_disabled"}',
+                    content='{"error":"database_unavailable","detail":"Database unavailable"}',
                     status_code=503,
                     media_type="application/json",
                 )
@@ -152,6 +161,14 @@ async def lifespan(app: FastAPI):
 # --- App ---
 
 app = FastAPI(title="SENTINEL-X", lifespan=lifespan)
+
+
+@app.exception_handler(PyMongoError)
+async def pymongo_exception_handler(request: Request, exc: PyMongoError):
+    return JSONResponse(
+        status_code=503,
+        content={"error": "database_unavailable", "detail": "Database unavailable"},
+    )
 
 # Middleware stack (last added is outermost):
 # request -> CORSMiddleware -> SecurityHeadersMiddleware -> OriginGuardMiddleware -> GateMiddleware -> router

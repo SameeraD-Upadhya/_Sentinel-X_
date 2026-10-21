@@ -8,19 +8,14 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from fastapi import Depends, HTTPException, Request, Response
 
-from app.clock import now
+from app.clock import as_utc, now
 from app.config import settings
 from app.database import get_db
 
 hasher = PasswordHasher()
 
 
-def ensure_aware(dt: datetime | None) -> datetime | None:
-    if dt is None:
-        return None
-    if dt.tzinfo is None:
-        return dt.replace(tzinfo=timezone.utc)
-    return dt
+ensure_aware = as_utc
 
 
 def hash_password(password: str) -> str:

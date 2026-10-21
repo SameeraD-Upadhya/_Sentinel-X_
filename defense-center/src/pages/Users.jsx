@@ -123,7 +123,6 @@ export default function Users() {
     {
       header: "Username",
       field: "username",
-      accessor: "username",
       render: (val, row) => {
         const uname = val || row?.username || "";
         const initials = uname.length >= 2 ? uname.slice(0, 2).toUpperCase() : uname.toUpperCase() || "OP";
@@ -149,12 +148,11 @@ export default function Users() {
     {
       header: "Role",
       field: "role",
-      accessor: "role",
       render: (val, row) => (
         <select
           value={val || row?.role || "analyst"}
-          onChange={(e) => handleRoleChange(row.username, e.target.value)}
-          disabled={row.username === currentUser?.username}
+          onChange={(e) => handleRoleChange(row?.username, e.target.value)}
+          disabled={row?.username === currentUser?.username}
           className="bg-raised border border-border rounded px-2 py-1 text-xs text-text focus:outline-none focus:border-accent disabled:opacity-60"
         >
           <option value="analyst">Analyst</option>
@@ -165,13 +163,12 @@ export default function Users() {
     {
       header: "Status",
       field: "active",
-      accessor: "active",
       render: (val, row) => {
         const isActive = val ?? row?.active ?? true;
         return (
           <button
             onClick={() => setToggleTarget(row)}
-            disabled={row.username === currentUser?.username && isActive}
+            disabled={row?.username === currentUser?.username && isActive}
             className={`flex items-center gap-1.5 px-2 py-0.5 rounded text-xs font-medium border transition-colors ${
               isActive
                 ? "bg-accent/10 border-accent/30 text-accent hover:bg-accent/20"
@@ -194,7 +191,6 @@ export default function Users() {
     {
       header: "Last Login",
       field: "last_login_at",
-      accessor: "last_login_at",
       render: (val, row) => {
         const timeVal = val || row?.last_login_at;
         return timeVal ? <TimeCell isoTime={timeVal} /> : <span className="text-muted text-xs italic">Never</span>;
@@ -203,13 +199,11 @@ export default function Users() {
     {
       header: "Created",
       field: "created_at",
-      accessor: "created_at",
       render: (val, row) => <TimeCell isoTime={val || row?.created_at} />,
     },
     {
       header: "Actions",
       field: "actions",
-      accessor: "actions",
       render: (_, row) => (
         <button
           onClick={() => {
@@ -274,7 +268,7 @@ export default function Users() {
       ) : users.length === 0 ? (
         <EmptyState title="No users found" message="No operator accounts exist." />
       ) : (
-        <DataTable columns={columns} data={users} keyField="username" />
+        <DataTable columns={columns} data={users} rowKey="username" />
       )}
 
       {/* Create User Modal */}

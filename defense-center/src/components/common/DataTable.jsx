@@ -6,7 +6,8 @@ import { EmptyState } from "./EmptyState";
 export function DataTable({
   columns = [],
   data = [],
-  keyField = "id",
+  rowKey = "id",
+  keyField,
   onRowClick = null,
   emptyMessage = "No records found.",
   emptyActionLabel,
@@ -107,7 +108,7 @@ export function DataTable({
           <thead className="sticky top-0 bg-raised border-b border-border text-muted font-medium z-10">
             <tr>
               {columns.map((col) => {
-                const fieldKey = col.field || col.accessor;
+                const fieldKey = col.field;
                 const canSort = col.sortable !== false && fieldKey;
                 const isSorted = sortField === fieldKey;
 
@@ -146,12 +147,13 @@ export function DataTable({
               </tr>
             ) : (
               pageData.map((row, idx) => {
-                const rowKey = (keyField && row[keyField]) ?? row.username ?? row.asset_id ?? row.id ?? idx;
+                const keyProp = rowKey || keyField || "id";
+                const rowKeyValue = typeof keyProp === "function" ? keyProp(row, idx) : (row?.[keyProp] ?? row?.id ?? idx);
                 const isClickable = !!onRowClick;
 
                 return (
                   <tr
-                    key={rowKey}
+                    key={rowKeyValue}
                     tabIndex={isClickable ? 0 : undefined}
                     onClick={() => isClickable && onRowClick(row)}
                     onKeyDown={(e) => {
@@ -167,14 +169,22 @@ export function DataTable({
                     }`}
                   >
                     {columns.map((col) => {
-                      const fieldKey = col.field || col.accessor;
-                      const value = fieldKey ? row[fieldKey] : undefined;
+                      const fieldKey = col.field;
+                      const value = fieldKey && row ? row[fieldKey] : undefined;
+                      let cellContent = value ?? "—";
+                      if (col.render) {
+                        try {
+                          cellContent = col.render(value, row);
+                        } catch {
+                          cellContent = "—";
+                        }
+                      }
                       return (
                         <td
                           key={fieldKey || col.header}
                           className={`px-4 ${pyClass} ${col.cellClassName || ""}`}
                         >
-                          {col.render ? col.render(value, row) : (value ?? "—")}
+                          {cellContent ?? "—"}
                         </td>
                       );
                     })}

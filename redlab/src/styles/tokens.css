@@ -1,11 +1,16 @@
 :root {
+  color-scheme: dark;
   --bg: #090B11;
   --surface: #13151D;
   --raised: #1B1118;
   --border: #30232A;
   --text: #F4F6FA;
   --muted: #A5A7B0;
-  --neon: #F9103A;
-  --coral: #F96246;
+  --neon: #FF2D55;
+  --neon-text: #FF4A6B;
+  --coral: #FF7A5C;
   --warm: #FFEBB9;
+  --success: #38C98A;
+  --warning: #FFC24B;
+  --critical: #FF5C6C;
 }

@@ -24,7 +24,23 @@ export function DataTable({
   const [sortField, setSortField] = useState(initialSortField);
   const [sortAsc, setSortAsc] = useState(initialSortAsc);
   const [localPage, setLocalPage] = useState(1);
-  const [density, setDensity] = useState("comfortable"); // "compact" | "comfortable"
+  const [density, setDensity] = useState(() => {
+    try {
+      return localStorage.getItem("sx_density") || "comfortable";
+    } catch {
+      return "comfortable";
+    }
+  });
+
+  const toggleDensity = () => {
+    setDensity((prev) => {
+      const next = prev === "comfortable" ? "compact" : "comfortable";
+      try {
+        localStorage.setItem("sx_density", next);
+      } catch {}
+      return next;
+    });
+  };
 
   const handleSort = (field) => {
     if (!field) return;
@@ -92,7 +108,7 @@ export function DataTable({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => setDensity(density === "compact" ? "comfortable" : "compact")}
+            onClick={toggleDensity}
             className="inline-flex items-center gap-1 px-2 py-0.5 rounded hover:bg-border text-muted hover:text-text transition-colors"
             title="Toggle table row density"
           >

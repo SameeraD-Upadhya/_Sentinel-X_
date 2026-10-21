@@ -1,4 +1,4 @@
-// StaleBanner per SPEC §14 item 5: displays warning when stream disconnected or polling
+// StaleBanner per SPEC §14 item 5: displays warning using semantic warning tokens
 import React from "react";
 import { AlertTriangle, WifiOff, RefreshCw } from "lucide-react";
 import { streamClient } from "../../lib/stream";
@@ -12,13 +12,13 @@ export function StaleBanner({ status, onReconnect }) {
   return (
     <div
       role="alert"
-      className="bg-[#D9A441]/10 border-b border-[#D9A441]/30 px-4 py-2 flex items-center justify-between text-xs text-[#D9A441]"
+      className="bg-warning/10 border-b border-warning/30 px-4 py-2 flex items-center justify-between text-xs text-warning"
     >
       <div className="flex items-center gap-2">
         {isOffline ? (
           <WifiOff className="w-4 h-4 shrink-0 text-critical" />
         ) : (
-          <AlertTriangle className="w-4 h-4 shrink-0 text-[#D9A441]" />
+          <AlertTriangle className="w-4 h-4 shrink-0 text-warning" />
         )}
         <span>
           {isPolling

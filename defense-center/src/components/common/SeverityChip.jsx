@@ -1,4 +1,4 @@
-// SeverityChip per SPEC §14 item 5: color + icon + text
+// SeverityChip per SPEC §14 item 5: color + icon + text using semantic tokens
 import React from "react";
 import { AlertOctagon, AlertTriangle, AlertCircle, Info, ShieldAlert } from "lucide-react";
 
@@ -8,27 +8,27 @@ export function SeverityChip({ severity = "low", className = "" }) {
   const configs = {
     critical: {
       label: "Critical",
-      bg: "bg-[#E5484D]/15 text-[#E5484D] border-[#E5484D]/30",
+      bg: "bg-critical/15 text-critical border-critical/30",
       icon: AlertOctagon,
     },
     high: {
       label: "High",
-      bg: "bg-[#F0883E]/15 text-[#F0883E] border-[#F0883E]/30",
+      bg: "bg-high/15 text-high border-high/30",
       icon: AlertTriangle,
     },
     medium: {
       label: "Medium",
-      bg: "bg-[#D9A441]/15 text-[#D9A441] border-[#D9A441]/30",
+      bg: "bg-medium/15 text-medium border-medium/30",
       icon: AlertCircle,
     },
     low: {
       label: "Low",
-      bg: "bg-[#4C9BD1]/15 text-[#4C9BD1] border-[#4C9BD1]/30",
+      bg: "bg-low/15 text-low border-low/30",
       icon: Info,
     },
     info: {
       label: "Info",
-      bg: "bg-[#7C8896]/15 text-[#7C8896] border-[#7C8896]/30",
+      bg: "bg-info/15 text-info border-info/30",
       icon: ShieldAlert,
     },
   };

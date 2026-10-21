@@ -142,15 +142,19 @@ export function IncidentDetail() {
         </a>
       </div>
 
-      {/* Header Card */}
-      <div className="bg-surface border border-border rounded p-6">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-border">
+      {/* Sticky Header Card */}
+      <div id="summary" className="sticky top-0 z-10 bg-surface/95 backdrop-blur border border-border rounded p-4 shadow-md">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-3 border-b border-border">
           <div className="flex items-center gap-3">
             <h1 className="text-lg font-bold font-mono text-accent">{incident.incident_id}</h1>
             <SeverityChip severity={incident.severity} />
             <div className="flex items-center gap-1.5 text-xs text-muted">
               <span>Source:</span>
               <IpCell ip={incident.source_ip} />
+            </div>
+            <div className="hidden sm:flex items-center gap-1.5 text-xs text-muted pl-2 border-l border-border">
+              <span>Risk:</span>
+              <span className="font-mono font-bold text-accent">{incident.risk_effective}/100</span>
             </div>
           </div>
 
@@ -172,33 +176,44 @@ export function IncidentDetail() {
           </div>
         </div>
 
+        {/* Section Anchors */}
+        <div className="flex items-center gap-3 pt-2 text-xs text-muted font-medium overflow-x-auto">
+          <span className="text-[10px] uppercase font-mono text-muted/80">Jump to:</span>
+          <a href="#summary" className="hover:text-accent transition-colors">Summary</a>
+          <a href="#risk" className="hover:text-accent transition-colors">Risk Breakdown</a>
+          <a href="#alerts" className="hover:text-accent transition-colors">Alerts ({alerts.length})</a>
+          <a href="#evidence" className="hover:text-accent transition-colors">Evidence</a>
+          <a href="#timeline" className="hover:text-accent transition-colors">Timeline</a>
+          <a href="#notes" className="hover:text-accent transition-colors">Notes</a>
+        </div>
+
         {/* 5 Separate Totals per SPEC §9 & §14 */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-4">
-          <div className="p-3 bg-bg/50 border border-border rounded text-center">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-3">
+          <div className="p-2.5 bg-bg/50 border border-border rounded text-center">
             <div className="text-[11px] text-muted font-medium">Observed Requests</div>
-            <div className="text-lg font-mono font-bold text-text mt-1">{totals.observed ?? 0}</div>
+            <div className="text-base font-mono font-bold text-text mt-0.5">{totals.observed ?? 0}</div>
           </div>
-          <div className="p-3 bg-bg/50 border border-border rounded text-center">
-            <div className="text-[11px] text-muted font-medium">Stored Event Groups</div>
-            <div className="text-lg font-mono font-bold text-text mt-1">{totals.groups ?? 0}</div>
+          <div className="p-2.5 bg-bg/50 border border-border rounded text-center">
+            <div className="text-[11px] text-muted font-medium">Stored Groups</div>
+            <div className="text-base font-mono font-bold text-text mt-0.5">{totals.groups ?? 0}</div>
           </div>
-          <div className="p-3 bg-bg/50 border border-border rounded text-center">
-            <div className="text-[11px] text-muted font-medium">Representative Samples</div>
-            <div className="text-lg font-mono font-bold text-text mt-1">{totals.samples ?? 0}</div>
+          <div className="p-2.5 bg-bg/50 border border-border rounded text-center">
+            <div className="text-[11px] text-muted font-medium">Samples</div>
+            <div className="text-base font-mono font-bold text-text mt-0.5">{totals.samples ?? 0}</div>
           </div>
-          <div className="p-3 bg-bg/50 border border-border rounded text-center">
-            <div className="text-[11px] text-muted font-medium">Security Alerts</div>
-            <div className="text-lg font-mono font-bold text-high mt-1">{totals.alerts ?? 0}</div>
+          <div className="p-2.5 bg-bg/50 border border-border rounded text-center">
+            <div className="text-[11px] text-muted font-medium">Alerts</div>
+            <div className="text-base font-mono font-bold text-high mt-0.5">{totals.alerts ?? 0}</div>
           </div>
-          <div className="p-3 bg-bg/50 border border-border rounded text-center">
+          <div className="p-2.5 bg-bg/50 border border-border rounded text-center">
             <div className="text-[11px] text-muted font-medium">Rejected / Over-Budget</div>
-            <div className="text-lg font-mono font-bold text-muted mt-1">{totals.rejected ?? 0}</div>
+            <div className="text-base font-mono font-bold text-muted mt-0.5">{totals.rejected ?? 0}</div>
           </div>
         </div>
       </div>
 
       {/* Risk Engine Breakdown & Factor Table */}
-      <div className="bg-surface border border-border rounded p-6">
+      <div id="risk" className="bg-surface border border-border rounded p-6">
         <div className="flex items-center justify-between mb-4 border-b border-border pb-3">
           <div>
             <h2 className="text-xs font-semibold text-text uppercase tracking-wider">
@@ -242,7 +257,14 @@ export function IncidentDetail() {
                   <tr key={f.id || i} className="hover:bg-raised/30">
                     <td className="px-3 py-2 text-accent">{f.id}</td>
                     <td className="px-3 py-2 text-text font-sans font-medium">{f.label}</td>
-                    <td className="px-3 py-2 text-emerald-400 font-bold">+{f.points}</td>
+                    <td className="px-3 py-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-success font-bold">+{f.points}</span>
+                        <div className="w-16 bg-surface border border-border rounded-full h-1.5 overflow-hidden">
+                          <div className="bg-success h-full" style={{ width: `${Math.min(100, (f.points / 30) * 100)}%` }} />
+                        </div>
+                      </div>
+                    </td>
                     <td className="px-3 py-2 text-muted font-sans text-[11px]">{f.detail}</td>
                   </tr>
                 ))}

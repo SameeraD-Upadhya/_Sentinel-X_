@@ -68,7 +68,7 @@ export function Network() {
         <div className="p-4 bg-surface border border-border rounded flex flex-col justify-between">
           <div className="flex items-center justify-between text-muted text-xs">
             <span>Distinct Source IPs</span>
-            <Globe className="w-4 h-4 text-[#4C9BD1]" />
+            <Globe className="w-4 h-4 text-low" />
           </div>
           <div className="mt-2 text-2xl font-mono font-bold text-text tabular-nums">
             {summary.distinct_sources ?? 0}
@@ -79,7 +79,7 @@ export function Network() {
         <div className="p-4 bg-surface border border-border rounded flex flex-col justify-between">
           <div className="flex items-center justify-between text-muted text-xs">
             <span>Target Endpoints</span>
-            <Server className="w-4 h-4 text-[#D9A441]" />
+            <Server className="w-4 h-4 text-warning" />
           </div>
           <div className="mt-2 text-2xl font-mono font-bold text-text tabular-nums">
             {summary.distinct_endpoints ?? 0}
@@ -90,7 +90,7 @@ export function Network() {
         <div className="p-4 bg-surface border border-border rounded flex flex-col justify-between">
           <div className="flex items-center justify-between text-muted text-xs">
             <span>Fingerprint Groups</span>
-            <ShieldCheck className="w-4 h-4 text-emerald-400" />
+            <ShieldCheck className="w-4 h-4 text-success" />
           </div>
           <div className="mt-2 text-2xl font-mono font-bold text-text tabular-nums">
             {summary.total_groups ?? 0}
@@ -204,7 +204,7 @@ export function Network() {
                 <span
                   className={`font-bold px-1.5 py-0.5 rounded ${
                     sc.status_code < 300
-                      ? "text-emerald-400 bg-emerald-500/10 border border-emerald-500/20"
+                      ? "text-success bg-success/10 border border-success/20"
                       : sc.status_code === 403 || sc.status_code === 429
                       ? "text-critical bg-critical/10 border border-critical/20"
                       : "text-muted bg-raised border border-border"

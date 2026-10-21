@@ -135,14 +135,14 @@ export function Response() {
           <div className="flex items-center gap-2">
             <Power
               className={`w-4 h-4 ${
-                labState?.lab_enabled ? "text-emerald-400" : "text-critical animate-pulse"
+                labState?.lab_enabled ? "text-success" : "text-critical animate-pulse"
               }`}
             />
             <div className="text-xs">
               <span className="font-semibold text-text">Kill Switch: </span>
               <span
                 className={`font-mono uppercase font-bold text-[11px] ${
-                  labState?.lab_enabled ? "text-emerald-400" : "text-critical"
+                  labState?.lab_enabled ? "text-success" : "text-critical"
                 }`}
               >
                 {labState?.lab_enabled ? "DISENGAGED (ACTIVE)" : "ENGAGED (STOPPED)"}
@@ -156,7 +156,7 @@ export function Response() {
             className={`px-2.5 py-1 text-xs font-semibold rounded transition-colors ${
               labState?.lab_enabled
                 ? "bg-critical/15 text-critical border border-critical/30 hover:bg-critical/25"
-                : "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/25"
+                : "bg-success/15 text-success border border-success/30 hover:bg-success/25"
             }`}
           >
             {labState?.lab_enabled ? "Stop Decoys" : "Start Decoys"}
@@ -350,7 +350,7 @@ export function Response() {
                       <span
                         className={
                           act.state === "verified"
-                            ? "text-emerald-400"
+                            ? "text-success"
                             : act.state === "applied"
                             ? "text-accent"
                             : act.state === "rejected"

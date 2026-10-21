@@ -11,8 +11,12 @@ export default {
         text: "var(--text)",
         muted: "var(--muted)",
         neon: "var(--neon)",
+        neonText: "var(--neon-text)",
         coral: "var(--coral)",
         warm: "var(--warm)",
+        success: "var(--success)",
+        warning: "var(--warning)",
+        critical: "var(--critical)",
       },
       fontFamily: {
         sans: ["IBM Plex Sans", "system-ui", "sans-serif"],

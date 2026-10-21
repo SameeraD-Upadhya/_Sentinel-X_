@@ -39,8 +39,8 @@ export function StatusStrip() {
         <div className="flex items-center gap-1.5 font-medium">
           {health.connected ? (
             <>
-              <Wifi className="w-3.5 h-3.5 text-emerald-400" />
-              <span className="text-emerald-400 font-mono">LAB ONLINE</span>
+              <Wifi className="w-3.5 h-3.5 text-success" />
+              <span className="text-success font-mono">LAB ONLINE</span>
             </>
           ) : (
             <>
@@ -70,7 +70,7 @@ export function StatusStrip() {
           </div>
         ) : (
           <div className="flex items-center gap-1.5 text-muted font-mono">
-            <span className="w-2 h-2 rounded-full bg-emerald-500/80 inline-block" />
+            <span className="w-2 h-2 rounded-full bg-success inline-block" />
             <span>TRAFFIC PERMITTED</span>
           </div>
         )}

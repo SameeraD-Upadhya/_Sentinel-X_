@@ -50,7 +50,7 @@ export function RunHistory() {
     }
     if (run.is_control) {
       return (
-        <span className="flex items-center gap-1 text-emerald-400 font-mono text-xs font-bold">
+        <span className="flex items-center gap-1 text-success font-mono text-xs font-bold">
           <CheckCircle2 className="w-3.5 h-3.5" /> CONTROL PASS
         </span>
       );

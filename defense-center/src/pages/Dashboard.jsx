@@ -106,7 +106,7 @@ export function Dashboard() {
         <div className="p-3 bg-surface border border-border rounded flex flex-col justify-between">
           <div className="flex items-center justify-between text-muted text-[11px] font-medium">
             <span>Event Groups</span>
-            <Layers className="w-3.5 h-3.5 text-[#4C9BD1]" />
+            <Layers className="w-3.5 h-3.5 text-low" />
           </div>
           <div className="mt-2 text-xl font-mono font-bold text-text tabular-nums">
             {kpi.event_groups?.toLocaleString() ?? 0}
@@ -161,7 +161,7 @@ export function Dashboard() {
         <div className="p-3 bg-surface border border-border rounded flex flex-col justify-between">
           <div className="flex items-center justify-between text-muted text-[11px] font-medium">
             <span>Detection Latency</span>
-            <Clock className="w-3.5 h-3.5 text-[#D9A441]" />
+            <Clock className="w-3.5 h-3.5 text-warning" />
           </div>
           <div className="mt-2 flex items-baseline gap-1.5">
             <span className="text-xl font-mono font-bold text-text tabular-nums">
@@ -323,24 +323,24 @@ export function Dashboard() {
               <div className="h-[220px] w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={volume} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#2B3245" vertical={false} />
-                    <XAxis dataKey="bucket" stroke="#94A3B8" fontSize={10} tickLine={false} />
-                    <YAxis stroke="#94A3B8" fontSize={10} allowDecimals={false} tickLine={false} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" vertical={false} />
+                    <XAxis dataKey="bucket" stroke="var(--chart-axis)" fontSize={10} tickLine={false} />
+                    <YAxis stroke="var(--chart-axis)" fontSize={10} allowDecimals={false} tickLine={false} />
                     <Tooltip
-                      contentStyle={{
-                        backgroundColor: "#161B26",
-                        borderColor: "#2B3245",
+                       contentStyle={{
+                        backgroundColor: "var(--surface)",
+                        borderColor: "var(--border)",
                         borderRadius: "6px",
                         fontSize: "11px",
-                        color: "#E2E8F0",
+                        color: "var(--text)",
                       }}
                       itemStyle={{ padding: "2px 0" }}
                     />
                     <Legend wrapperStyle={{ fontSize: "11px", paddingTop: "8px" }} />
-                    <Bar dataKey="low" name="Low" stackId="sev" fill="#4C9BD1" />
-                    <Bar dataKey="medium" name="Medium" stackId="sev" fill="#D9A441" />
-                    <Bar dataKey="high" name="High" stackId="sev" fill="#E0823D" />
-                    <Bar dataKey="critical" name="Critical" stackId="sev" fill="#E05252" />
+                    <Bar dataKey="low" name="Low" stackId="sev" fill="var(--low)" />
+                    <Bar dataKey="medium" name="Medium" stackId="sev" fill="var(--medium)" />
+                    <Bar dataKey="high" name="High" stackId="sev" fill="var(--high)" />
+                    <Bar dataKey="critical" name="Critical" stackId="sev" fill="var(--critical)" />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -372,16 +372,16 @@ export function Dashboard() {
               <div className="h-[220px] w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <AreaChart data={riskTrend} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#2B3245" vertical={false} />
-                    <XAxis dataKey="bucket" stroke="#94A3B8" fontSize={10} tickLine={false} />
-                    <YAxis stroke="#94A3B8" fontSize={10} domain={[0, 100]} tickLine={false} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" vertical={false} />
+                    <XAxis dataKey="bucket" stroke="var(--chart-axis)" fontSize={10} tickLine={false} />
+                    <YAxis stroke="var(--chart-axis)" fontSize={10} domain={[0, 100]} tickLine={false} />
                     <Tooltip
                       contentStyle={{
-                        backgroundColor: "#161B26",
-                        borderColor: "#2B3245",
+                        backgroundColor: "var(--surface)",
+                        borderColor: "var(--border)",
                         borderRadius: "6px",
                         fontSize: "11px",
-                        color: "#E2E8F0",
+                        color: "var(--text)",
                       }}
                       itemStyle={{ padding: "2px 0" }}
                     />
@@ -390,15 +390,15 @@ export function Dashboard() {
                       type="monotone"
                       dataKey="max_risk"
                       name="Max Risk"
-                      stroke="#E05252"
-                      fill="#E05252"
+                      stroke="var(--critical)"
+                      fill="var(--critical)"
                       fillOpacity={0.25}
                     />
                     <Line
                       type="monotone"
                       dataKey="avg_risk"
                       name="Avg Risk"
-                      stroke="#D9A441"
+                      stroke="var(--warning)"
                       strokeWidth={2}
                       dot={false}
                     />
@@ -485,27 +485,27 @@ export function Dashboard() {
                     layout="vertical"
                     margin={{ top: 5, right: 20, left: 20, bottom: 5 }}
                   >
-                    <CartesianGrid strokeDasharray="3 3" stroke="#2B3245" horizontal={false} />
-                    <XAxis type="number" stroke="#94A3B8" fontSize={10} allowDecimals={false} tickLine={false} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" horizontal={false} />
+                    <XAxis type="number" stroke="var(--chart-axis)" fontSize={10} allowDecimals={false} tickLine={false} />
                     <YAxis
                       type="category"
                       dataKey="rule_id"
-                      stroke="#94A3B8"
+                      stroke="var(--chart-axis)"
                       fontSize={10}
                       width={90}
                       tickLine={false}
                     />
                     <Tooltip
                       contentStyle={{
-                        backgroundColor: "#161B26",
-                        borderColor: "#2B3245",
+                        backgroundColor: "var(--surface)",
+                        borderColor: "var(--border)",
                         borderRadius: "6px",
                         fontSize: "11px",
-                        color: "#E2E8F0",
+                        color: "var(--text)",
                       }}
                       itemStyle={{ padding: "2px 0" }}
                     />
-                    <Bar dataKey="count" name="Alerts" fill="#10B981" radius={[0, 4, 4, 0]} />
+                    <Bar dataKey="count" name="Alerts" fill="var(--accent)" radius={[0, 4, 4, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -573,7 +573,7 @@ export function Dashboard() {
                             ? "bg-critical/15 text-critical border border-critical/30"
                             : ev.action === "rate_limited"
                             ? "bg-high/15 text-high border border-high/30"
-                            : "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
+                            : "bg-success/10 text-success border border-success/20"
                         }`}
                       >
                         {ev.action}

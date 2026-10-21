@@ -21,7 +21,7 @@ export function Shell() {
       <header className="bg-surface border-b border-border sticky top-0 z-30">
         <div className="max-w-6xl mx-auto px-4 h-14 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-7 h-7 rounded bg-neon/20 border border-neon/50 flex items-center justify-center text-neon font-mono font-bold text-xs shadow-sm shadow-neon/20">
+            <div className="w-7 h-7 rounded bg-neon/20 border border-neon/50 flex items-center justify-center text-neon font-mono font-bold text-xs shadow-sm">
               RL
             </div>
             <div>

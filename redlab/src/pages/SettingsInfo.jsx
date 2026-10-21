@@ -64,7 +64,7 @@ export function SettingsInfo() {
             href={defenseCenterSettingsUrl}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-1.5 px-4 py-2 bg-neon hover:bg-neon/90 text-text font-bold text-xs rounded transition-colors shadow-sm shadow-neon/20 self-start sm:self-auto"
+            className="inline-flex items-center gap-1.5 px-4 py-2 bg-neon hover:bg-neon/90 text-text font-bold text-xs rounded transition-colors shadow-sm self-start sm:self-auto"
           >
             <Shield className="w-3.5 h-3.5" />
             <span>Open Defense Center Settings</span>

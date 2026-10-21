@@ -18,7 +18,14 @@ export function TerminalPage() {
   useEffect(() => {
     runnerRef.current = new ScenarioRunner({
       onStep: (step) => {
-        sessionRef.current?.addLine(`  -> Step ${step.stepIndex}: ${step.method} ${step.path} [HTTP ${step.status}]`, "output");
+        let stepType = "output";
+        if (step.status >= 200 && step.status < 300) stepType = "success";
+        else if (step.status >= 300 && step.status < 400) stepType = "warm";
+        else if (step.status === 401 || step.status === 403 || step.status === 429) stepType = "warning";
+        else if (step.status === 404) stepType = "muted";
+        else if (step.status >= 500) stepType = "critical";
+        else if (step.status >= 400) stepType = "coral";
+        sessionRef.current?.addLine(`  -> Step ${step.stepIndex}: ${step.method} ${step.path} [HTTP ${step.status}]`, stepType);
         setLines([...sessionRef.current.lines]);
       },
       onProgress: (prog) => {
@@ -182,11 +189,21 @@ export function TerminalPage() {
                 l.type === "input"
                   ? "text-text font-bold"
                   : l.type === "accent"
-                  ? "text-neon font-semibold"
+                  ? "text-neon-text font-semibold"
+                  : l.type === "success"
+                  ? "text-success font-semibold"
+                  : l.type === "warning"
+                  ? "text-warning font-semibold"
+                  : l.type === "critical"
+                  ? "text-critical font-bold"
+                  : l.type === "coral"
+                  ? "text-coral font-medium"
                   : l.type === "error"
                   ? "text-coral font-bold"
                   : l.type === "muted"
                   ? "text-muted"
+                  : l.type === "warm"
+                  ? "text-warm font-semibold"
                   : l.type === "system"
                   ? "text-warm"
                   : "text-text/90"
@@ -202,7 +219,7 @@ export function TerminalPage() {
       {/* Input Prompt */}
       <form onSubmit={handleSubmit} className="flex items-center gap-2 shrink-0">
         <div className="relative flex-1">
-          <span className="absolute left-3 top-2.5 font-mono text-xs text-neon select-none">
+          <span className="absolute left-3 top-2.5 font-mono text-xs text-neon-text select-none">
             redlab&gt;
           </span>
           <input
@@ -216,7 +233,7 @@ export function TerminalPage() {
         </div>
         <button
           type="submit"
-          className="px-4 py-2 bg-neon hover:bg-neon/90 text-text font-bold text-xs rounded-lg transition-colors flex items-center gap-1.5 shadow-sm shadow-neon/20"
+          className="px-4 py-2 bg-neon hover:bg-neon/90 text-text font-bold text-xs rounded-lg transition-colors flex items-center gap-1.5"
         >
           <Send className="w-3.5 h-3.5" />
           <span className="hidden sm:inline">Send</span>

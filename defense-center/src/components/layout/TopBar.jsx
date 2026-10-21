@@ -1,14 +1,16 @@
-// Persistent TopBar per SPEC §14 item 1: Global time range, health pills, stream indicator, user & role
+// Persistent TopBar per SPEC §14 item 1: Global time range, health pills, stream indicator, user & role, theme toggle
 import React, { useState, useEffect } from "react";
-import { LogOut, Activity, Database, Radio, Clock, Menu } from "lucide-react";
+import { LogOut, Activity, Database, Clock, Menu, Sun, Moon, Monitor } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { useTimeRange } from "../../context/TimeRangeContext";
+import { useTheme } from "../../hooks/useTheme";
 import { streamClient } from "../../lib/stream";
 import { api } from "../../lib/api";
 
 export function TopBar({ onToggleSidebar }) {
   const { user, logout } = useAuth();
   const { timeRange, setTimeRange } = useTimeRange();
+  const { theme, toggleTheme } = useTheme();
   const [streamState, setStreamState] = useState({ status: "Offline", lastMessageTime: null });
   const [mongoStatus, setMongoStatus] = useState("checking");
 
@@ -45,14 +47,20 @@ export function TopBar({ onToggleSidebar }) {
   const getStreamColor = (status) => {
     switch (status) {
       case "Live":
-        return "bg-emerald-500";
+        return "bg-success";
       case "Polling":
         return "bg-accent";
       case "Reconnecting":
-        return "bg-[#D9A441]";
+        return "bg-warning";
       default:
         return "bg-critical";
     }
+  };
+
+  const renderThemeIcon = () => {
+    if (theme === "light") return <Sun className="w-3.5 h-3.5" />;
+    if (theme === "dark") return <Moon className="w-3.5 h-3.5" />;
+    return <Monitor className="w-3.5 h-3.5" />;
   };
 
   return (
@@ -90,8 +98,8 @@ export function TopBar({ onToggleSidebar }) {
         </div>
       </div>
 
-      {/* Right: Health Pills, Stream Status, User Info, Logout */}
-      <div className="flex items-center gap-2 sm:gap-4 text-xs">
+      {/* Right: Health Pills, Stream Status, Theme Toggle, User Info, Logout */}
+      <div className="flex items-center gap-2 sm:gap-3 text-xs">
         {/* Health Pills */}
         <div className="flex items-center gap-1.5 sm:gap-2">
           {/* API Health (hidden on very small screens) */}
@@ -99,7 +107,7 @@ export function TopBar({ onToggleSidebar }) {
             className="hidden md:flex items-center gap-1.5 px-2 py-0.5 rounded bg-raised border border-border text-muted"
             title="FastAPI Defense Center Service"
           >
-            <Activity className="w-3 h-3 text-emerald-400" />
+            <Activity className="w-3 h-3 text-success" />
             <span className="font-mono text-[11px]">API: OK</span>
           </div>
 
@@ -108,7 +116,7 @@ export function TopBar({ onToggleSidebar }) {
             className="hidden sm:flex items-center gap-1.5 px-2 py-0.5 rounded bg-raised border border-border text-muted"
             title="Local MongoDB Telemetry Datastore"
           >
-            <Database className="w-3 h-3 text-emerald-400" />
+            <Database className="w-3 h-3 text-success" />
             <span className="font-mono text-[11px]">
               DB: {mongoStatus === "ok" ? "OK" : "DOWN"}
             </span>
@@ -130,6 +138,18 @@ export function TopBar({ onToggleSidebar }) {
             </span>
           </div>
         </div>
+
+        {/* Theme Toggle Button */}
+        <button
+          type="button"
+          onClick={toggleTheme}
+          className="p-1.5 text-muted hover:text-text rounded hover:bg-raised border border-border transition-colors flex items-center gap-1"
+          title={`Theme: ${theme.charAt(0).toUpperCase() + theme.slice(1)} (click to switch)`}
+          aria-label={`Toggle theme, current is ${theme}`}
+        >
+          {renderThemeIcon()}
+          <span className="hidden xl:inline text-[10px] uppercase font-mono">{theme}</span>
+        </button>
 
         {/* User Badge & Logout */}
         {user && (

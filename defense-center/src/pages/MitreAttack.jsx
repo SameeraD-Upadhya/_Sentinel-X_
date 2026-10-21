@@ -88,7 +88,7 @@ export default function MitreAttack() {
         </div>
         <div className="bg-surface p-4 rounded-lg border border-border">
           <div className="text-[10px] uppercase font-semibold text-muted mb-1">STIX Integrity</div>
-          <div className="text-2xl font-bold text-emerald-400 font-mono flex items-center gap-1.5">
+          <div className="text-2xl font-bold text-success font-mono flex items-center gap-1.5">
             <CheckCircle className="w-5 h-5" /> Verified
           </div>
           <div className="text-[11px] text-muted mt-1">Validated against official MITRE dataset</div>

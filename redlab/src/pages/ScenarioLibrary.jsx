@@ -135,51 +135,74 @@ export function ScenarioLibrary() {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {filteredScenarios.map((s) => (
-            <Link
-              key={s.id}
-              to={`/scenarios/${s.id}`}
-              className="bg-surface border border-border rounded-lg p-5 hover:border-neon/50 transition-all flex flex-col justify-between group shadow-sm"
-            >
-              <div>
-                <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-3 mb-3">
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-xs font-bold text-text group-hover:text-neon transition-colors">
-                      {s.id}
-                    </span>
-                    <span
-                      className={`text-[10px] font-mono px-2 py-0.5 rounded border uppercase font-bold ${
-                        s.is_control
-                          ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
-                          : "bg-coral/10 border-coral/30 text-coral"
-                      }`}
-                    >
-                      {s.is_control ? "Control" : "Attack"}
+          {filteredScenarios.map((s) => {
+            const catBorder = s.is_control
+              ? "border-l-4 border-l-success"
+              : s.category === "authentication"
+              ? "border-l-4 border-l-warning"
+              : s.category === "reconnaissance"
+              ? "border-l-4 border-l-warm"
+              : s.category === "injection"
+              ? "border-l-4 border-l-critical"
+              : s.category === "volumetric"
+              ? "border-l-4 border-l-coral"
+              : "border-l-4 border-l-neon";
+
+            return (
+              <Link
+                key={s.id}
+                to={`/scenarios/${s.id}`}
+                className={`bg-surface border border-border rounded-lg p-5 hover:border-neon/50 transition-all flex flex-col justify-between group shadow-sm ${catBorder}`}
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-3 mb-3">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs font-bold text-text group-hover:text-neon transition-colors">
+                        {s.id}
+                      </span>
+                      <span
+                        className={`text-[10px] font-mono px-2 py-0.5 rounded border uppercase font-bold ${
+                          s.is_control
+                            ? "bg-success/15 border-success/30 text-success"
+                            : "bg-coral/10 border-coral/30 text-coral"
+                        }`}
+                      >
+                        {s.is_control ? "Control" : "Attack"}
+                      </span>
+                    </div>
+                    <span className="text-[11px] font-mono text-muted capitalize bg-raised px-2 py-0.5 rounded border border-border">
+                      {s.category}
                     </span>
                   </div>
-                  <span className="text-[11px] font-mono text-muted capitalize bg-raised px-2 py-0.5 rounded border border-border">
-                    {s.category}
-                  </span>
+
+                  <h2 className="text-sm font-bold text-text mb-1.5">{s.name}</h2>
+                  <p className="text-xs text-muted leading-relaxed mb-3 line-clamp-2">{s.purpose}</p>
+
+                  <div className="flex items-center gap-1.5 mb-2 text-[10px] font-mono text-muted">
+                    <span>Expected Rules:</span>
+                    <span className="text-text font-semibold">
+                      {s.expected_rules && s.expected_rules.length > 0
+                        ? s.expected_rules.join(", ")
+                        : "None (Negative Control)"}
+                    </span>
+                  </div>
                 </div>
 
-                <h2 className="text-sm font-bold text-text mb-1.5">{s.name}</h2>
-                <p className="text-xs text-muted leading-relaxed mb-4 line-clamp-2">{s.purpose}</p>
-              </div>
-
-              <div className="pt-3 border-t border-border/40 flex items-center justify-between text-xs text-muted">
-                <div className="flex items-center gap-1.5 font-mono text-[11px]">
-                  <span>Signal:</span>
-                  <span className={s.is_control ? "text-emerald-400 font-sans" : "text-neon font-sans"}>
-                    {s.is_control ? "No alert (Control)" : s.expected_signal || "Alert Expected"}
-                  </span>
+                <div className="pt-3 border-t border-border/40 flex items-center justify-between text-xs text-muted">
+                  <div className="flex items-center gap-1.5 font-mono text-[11px]">
+                    <span>Signal:</span>
+                    <span className={s.is_control ? "text-success font-sans" : "text-neon-text font-sans"}>
+                      {s.is_control ? "No alert (Control)" : s.expected_signal || "Alert Expected"}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1 text-neon-text group-hover:translate-x-0.5 transition-transform font-medium">
+                    <span>Configure</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </div>
                 </div>
-                <div className="flex items-center gap-1 text-neon group-hover:translate-x-0.5 transition-transform font-medium">
-                  <span>Configure</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </div>
-              </div>
-            </Link>
-          ))}
+              </Link>
+            );
+          })}
         </div>
       )}
     </div>

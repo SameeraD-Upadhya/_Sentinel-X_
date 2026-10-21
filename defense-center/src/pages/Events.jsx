@@ -72,7 +72,7 @@ export function Events() {
               ? "bg-critical/15 text-critical border border-critical/30"
               : val === "rate_limited"
               ? "bg-high/15 text-high border border-high/30"
-              : "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
+              : "bg-success/10 text-success border border-success/20"
           }`}
         >
           {val}

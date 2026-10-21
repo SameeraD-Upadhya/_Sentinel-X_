@@ -55,7 +55,7 @@ export function Login() {
           <div
             className={`p-3 rounded border flex items-start gap-2.5 text-xs ${
               isLockedOut
-                ? "bg-[#D9A441]/10 border-[#D9A441]/30 text-[#D9A441]"
+                ? "bg-warning/10 border-warning/30 text-warning"
                 : "bg-critical/10 border-critical/30 text-critical"
             }`}
           >

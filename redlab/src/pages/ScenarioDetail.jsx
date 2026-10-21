@@ -209,7 +209,7 @@ export function ScenarioDetail() {
               <span
                 className={`text-[10px] font-mono px-2 py-0.5 rounded border uppercase font-bold ${
                   scenario.is_control
-                    ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
+                    ? "bg-success/15 border-success/30 text-success"
                     : "bg-coral/10 border-coral/30 text-coral"
                 }`}
               >
@@ -240,8 +240,8 @@ export function ScenarioDetail() {
             <div className="flex items-center gap-2">
               {scenario.is_control ? (
                 <>
-                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                  <span className="text-emerald-400 font-medium">
+                  <ShieldCheck className="w-4 h-4 text-success" />
+                  <span className="text-success font-medium">
                     No alert expected (Benign Control Baseline)
                   </span>
                 </>
@@ -308,7 +308,8 @@ export function ScenarioDetail() {
                 type="button"
                 onClick={handleStartRun}
                 disabled={Boolean(targetError)}
-                className="flex items-center gap-2 px-5 py-2.5 bg-neon hover:bg-neon/90 text-text font-bold text-xs rounded transition-colors disabled:opacity-50 shadow-sm shadow-neon/30"
+                style={{ boxShadow: "0 0 0 1px var(--neon), 0 0 12px rgba(255,45,85,.35)" }}
+                className="flex items-center gap-2 px-5 py-2.5 bg-neon hover:bg-neon/90 text-text font-bold text-xs rounded transition-colors disabled:opacity-50"
               >
                 <Play className="w-4 h-4 fill-current" />
                 <span>Run Scenario</span>
@@ -357,10 +358,11 @@ export function ScenarioDetail() {
 
           <div className="space-y-3 font-mono text-xs">
             {/* Line 1: Execution */}
-            <div className="p-3 bg-raised rounded border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            {/* Card 1: Execution */}
+            <div className="p-3.5 bg-raised rounded border border-border border-l-4 border-l-warm flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-sm">
               <div className="flex items-center gap-2">
-                <span className="text-muted font-bold">1. Execution:</span>
-                <span className="text-text font-semibold">
+                <span className="text-warm font-mono font-bold text-xs uppercase tracking-wide">1. Execution:</span>
+                <span className="text-text font-semibold text-xs">
                   Sent: {reconciliation.line1_execution.clientSent} reqs &bull; Success (200):{" "}
                   {reconciliation.line1_execution.successCount} &bull; Blocked (403):{" "}
                   {reconciliation.line1_execution.blockedCount}
@@ -372,25 +374,33 @@ export function ScenarioDetail() {
                     MISMATCH: Server observed {reconciliation.line1_execution.serverObserved}
                   </span>
                 ) : (
-                  <span className="text-emerald-400 text-[11px] font-semibold">
+                  <span className="text-success text-[11px] font-semibold">
                     &check; Client/Server Reconciled (Observed: {reconciliation.line1_execution.serverObserved})
                   </span>
                 )}
               </div>
             </div>
 
-            {/* Line 2: Detection */}
-            <div className="p-3 bg-raised rounded border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            {/* Card 2: Detection */}
+            <div className={`p-3.5 bg-raised rounded border border-border border-l-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-sm ${
+              scenario.is_control
+                ? reconciliation.line2_detection.rulesFired.length === 0
+                  ? "border-l-success"
+                  : "border-l-coral"
+                : reconciliation.line2_detection.rulesFired.length > 0
+                ? "border-l-neon"
+                : "border-l-coral"
+            }`}>
               <div className="flex items-center gap-2">
-                <span className="text-muted font-bold">2. Detection:</span>
-                <span className="text-text">
+                <span className="text-neon-text font-mono font-bold text-xs uppercase tracking-wide">2. Detection:</span>
+                <span className="text-text text-xs">
                   Rules Fired:{" "}
                   {reconciliation.line2_detection.rulesFired.length > 0 ? (
-                    <strong className="text-neon">
+                    <strong className="text-neon-text font-mono">
                       {reconciliation.line2_detection.rulesFired.join(", ")}
                     </strong>
                   ) : (
-                    <strong className="text-emerald-400">None (Clean baseline)</strong>
+                    <strong className="text-success font-mono">None (Detector Held)</strong>
                   )}
                   {" "}&bull; Alerts Raised: {reconciliation.line2_detection.alertsCount}
                 </span>
@@ -398,35 +408,37 @@ export function ScenarioDetail() {
               <div>
                 {scenario.is_control ? (
                   reconciliation.line2_detection.rulesFired.length === 0 ? (
-                    <span className="text-emerald-400 text-[11px] font-bold">
-                      &check; Control Passed (No Alert)
+                    <span className="text-success bg-success/10 border border-success/30 px-2 py-0.5 rounded text-[11px] font-bold">
+                      &check; Detector Held (Success: Zero Alerts)
                     </span>
                   ) : (
-                    <span className="text-coral text-[11px] font-bold">
+                    <span className="text-coral bg-coral/10 border border-coral/30 px-2 py-0.5 rounded text-[11px] font-bold">
                       &times; Control Failed: Unexpected Alert Triggered
                     </span>
                   )
                 ) : reconciliation.line2_detection.rulesFired.length > 0 ? (
-                  <span className="text-neon text-[11px] font-bold">&check; Detection Verified</span>
+                  <span className="text-neon-text bg-neon/10 border border-neon/30 px-2 py-0.5 rounded text-[11px] font-bold">
+                    &check; Detection Verified
+                  </span>
                 ) : (
-                  <span className="text-coral text-[11px] font-bold">
+                  <span className="text-coral bg-coral/10 border border-coral/30 px-2 py-0.5 rounded text-[11px] font-bold">
                     &times; Undetected: Below Rule Threshold
                   </span>
                 )}
               </div>
             </div>
 
-            {/* Line 3: Response */}
-            <div className="p-3 bg-raised rounded border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            {/* Card 3: Response */}
+            <div className="p-3.5 bg-raised rounded border border-border border-l-4 border-l-coral flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-sm">
               <div className="flex items-center gap-2">
-                <span className="text-muted font-bold">3. Response:</span>
-                <span className="text-text">
+                <span className="text-coral font-mono font-bold text-xs uppercase tracking-wide">3. Response:</span>
+                <span className="text-text text-xs">
                   Containment Proposed:{" "}
                   {reconciliation.line3_response.containmentProposed ? "YES" : "NO"} &bull; Applied:{" "}
                   {reconciliation.line3_response.containmentApplied ? "YES (HTTP 403 active)" : "NO"}
                 </span>
               </div>
-              <div className="text-[11px] text-muted">
+              <div className="text-[11px] text-muted font-mono">
                 Source IP: {reconciliation.line3_response.sourceIp || target}
               </div>
             </div>
@@ -458,7 +470,7 @@ export function ScenarioDetail() {
                   <span
                     className={`font-bold ${
                       log.status === 200
-                        ? "text-emerald-400"
+                        ? "text-success"
                         : log.status === 403
                         ? "text-neon"
                         : log.status === 409

@@ -35,6 +35,12 @@ def resolve_source_ip(request: Request) -> str:
     return peer
 
 
+def _check_lab_gate() -> tuple[bool, bool]:
+    db = get_db()
+    lab_settings = db.settings.find_one({"_id": "lab"}) or {}
+    return lab_settings.get("lab_enabled", True), lab_settings.get("reset_in_progress", False)
+
+
 # --- Gate Middleware per SPEC §6 step 1 ---
 
 class GateMiddleware(BaseHTTPMiddleware):
@@ -78,10 +84,8 @@ class GateMiddleware(BaseHTTPMiddleware):
         path = request.url.path.rstrip("/")
         if path.startswith("/lab") and path not in ("/lab/whoami", "/lab/health"):
             try:
-                db = get_db()
-                lab_settings = db.settings.find_one({"_id": "lab"}) or {}
-                lab_enabled = lab_settings.get("lab_enabled", True)
-                reset_in_progress = lab_settings.get("reset_in_progress", False)
+                from starlette.concurrency import run_in_threadpool
+                lab_enabled, reset_in_progress = await run_in_threadpool(_check_lab_gate)
 
                 if not lab_enabled or reset_in_progress:
                     return Response(

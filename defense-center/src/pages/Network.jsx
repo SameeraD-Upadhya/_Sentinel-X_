@@ -8,12 +8,14 @@ import { IpCell } from "../components/common/IpCell";
 import { CardSkeleton, TableSkeleton } from "../components/common/Skeleton";
 import { ErrorState } from "../components/common/ErrorState";
 
+const NETWORK_EVENTS = ["event", "block"];
+
 export function Network() {
   const { timeRange } = useTimeRange();
 
   const { data, loading, error, reload } = useLive(
     () => api.getNetworkSummary(timeRange),
-    ["event", "block"],
+    NETWORK_EVENTS,
     [timeRange]
   );
 

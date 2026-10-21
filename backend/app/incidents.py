@@ -1,4 +1,5 @@
 # Incident correlation, lifecycle, and consolidated logs per SPEC §5, §8, §9
+import logging
 import secrets
 import threading
 from datetime import timedelta
@@ -11,6 +12,8 @@ from app.config import settings
 from app.database import get_db
 from app.risk import evaluate_risk, get_risk_level
 from app.rules import Finding
+
+logger = logging.getLogger(__name__)
 
 SEVERITY_ORDER = {"low": 0, "medium": 1, "high": 2, "critical": 3}
 _incident_lock = threading.Lock()
@@ -130,13 +133,29 @@ def init_incident_log(incident_id: str, current_time) -> None:
 
 
 def compute_incident_totals(incident_id: str, source_ip: str) -> dict[str, int]:
-    """Calculate the five separate totals per SPEC §9."""
+    """Calculate the five separate totals per SPEC §9 via Mongo $group aggregation."""
     db = get_db()
-    # 2. Event groups and 3. Samples
-    event_groups = list(db.events.find({"incident_id": incident_id}))
-    groups_count = len(event_groups)
-    samples_count = sum(len(ev.get("samples", [])) for ev in event_groups)
-    total_from_events = sum(ev.get("occurrence_count", 1) for ev in event_groups)
+    # 2. Event groups, 3. Samples, and occurrence counts via Mongo aggregation
+    pipeline = [
+        {"$match": {"incident_id": incident_id}},
+        {
+            "$group": {
+                "_id": None,
+                "groups_count": {"$sum": 1},
+                "total_from_events": {"$sum": {"$ifNull": ["$occurrence_count", 1]}},
+                "samples_count": {"$sum": {"$size": {"$ifNull": ["$samples", []]}}},
+            }
+        },
+    ]
+    agg_res = list(db.events.aggregate(pipeline))
+    if agg_res:
+        groups_count = agg_res[0].get("groups_count", 0)
+        total_from_events = agg_res[0].get("total_from_events", 0)
+        samples_count = agg_res[0].get("samples_count", 0)
+    else:
+        groups_count = 0
+        total_from_events = 0
+        samples_count = 0
 
     # 1. Observed total from incident
     inc = db.incidents.find_one({"incident_id": incident_id})
@@ -362,7 +381,7 @@ def record_finding(
             hub.publish("incident", clean_inc)
             hub.publish("risk", {"incident_id": incident_id, "score": clean_inc.get("risk_score"), "factors": clean_inc.get("risk_factors")})
     except Exception:
-        pass
+        logger.exception("Failed to publish alert/incident/risk event to realtime hub")
 
     return db.alerts.find_one(alert_filter)
 

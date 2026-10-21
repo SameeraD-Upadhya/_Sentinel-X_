@@ -50,6 +50,39 @@ describe("StreamClient", () => {
     expect(mockCb).toHaveBeenCalledTimes(1);
   });
 
+  it("delivers messages with same ID across different boot_id (simulated server restart)", () => {
+    const mockCb = vi.fn();
+    client.on("event", mockCb);
+
+    // Message from server process 1
+    client.handleMessage("event", JSON.stringify({
+      boot_id: "boot-proc-1",
+      id: 1,
+      generation: 1,
+      data: { msg: "first" },
+    }));
+
+    // Duplicate message from process 1 is ignored
+    client.handleMessage("event", JSON.stringify({
+      boot_id: "boot-proc-1",
+      id: 1,
+      generation: 1,
+      data: { msg: "duplicate" },
+    }));
+
+    // Server restarts: process 2 with reset sequence id 1
+    client.handleMessage("event", JSON.stringify({
+      boot_id: "boot-proc-2",
+      id: 1,
+      generation: 1,
+      data: { msg: "after-restart" },
+    }));
+
+    expect(mockCb).toHaveBeenCalledTimes(2);
+    expect(mockCb).toHaveBeenNthCalledWith(1, { msg: "first" }, expect.anything());
+    expect(mockCb).toHaveBeenNthCalledWith(2, { msg: "after-restart" }, expect.anything());
+  });
+
   it("drops messages with an older generation than currentGeneration", () => {
     const mockCb = vi.fn();
     client.on("event", mockCb);

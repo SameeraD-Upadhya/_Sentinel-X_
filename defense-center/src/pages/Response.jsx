@@ -20,6 +20,10 @@ import { ConfirmDialog } from "../components/common/ConfirmDialog";
 import { TableSkeleton } from "../components/common/Skeleton";
 import { ErrorState } from "../components/common/ErrorState";
 
+const RESPONSE_EVENTS = ["response", "block"];
+const BLOCKS_EVENTS = ["block", "response"];
+const LAB_STATE_EVENTS = ["health", "reset"];
+
 export function Response() {
   const [confirmModal, setConfirmModal] = useState({
     isOpen: false,
@@ -31,17 +35,17 @@ export function Response() {
 
   const { data: actionsData, loading: loadingActions, reload: reloadActions } = useLive(
     () => api.getResponseActions(),
-    ["response", "block"]
+    RESPONSE_EVENTS
   );
 
   const { data: blocksData, loading: loadingBlocks, reload: reloadBlocks } = useLive(
     () => api.getActiveBlocks(),
-    ["block", "response"]
+    BLOCKS_EVENTS
   );
 
   const { data: labState, reload: reloadLabState } = useLive(
     () => api.getLabState(),
-    ["health", "reset"]
+    LAB_STATE_EVENTS
   );
 
   const actions = actionsData?.actions || [];

@@ -1,5 +1,6 @@
 # Ingestion pipeline per SPEC §6 and §7
 import hashlib
+import logging
 import re
 import time
 from datetime import timedelta
@@ -7,6 +8,8 @@ from typing import Any
 
 from fastapi import Request, Response
 from pymongo.errors import ConnectionFailure, ServerSelectionTimeoutError
+
+logger = logging.getLogger(__name__)
 
 from app.clock import now
 from app.config import settings
@@ -394,7 +397,7 @@ def process_lab_request(
             "time": current_time.isoformat(),
         })
     except Exception:
-        pass
+        logger.exception("Failed to publish event to realtime hub")
 
     return action, fingerprint, detail
 

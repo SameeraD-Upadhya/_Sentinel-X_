@@ -140,6 +140,7 @@ def lab_ping(request: Request):
 
 @router.post("/login")
 async def lab_login(request: Request):
+    from starlette.concurrency import run_in_threadpool
     username = ""
     try:
         body = await request.json()
@@ -147,7 +148,8 @@ async def lab_login(request: Request):
     except Exception:
         pass
     # Always 401 per SPEC §13
-    return format_lab_response(
+    return await run_in_threadpool(
+        format_lab_response,
         request,
         {"error": "invalid_credentials"},
         401,
@@ -158,6 +160,7 @@ async def lab_login(request: Request):
 @router.get("/search")
 @router.post("/search")
 async def lab_search(request: Request):
+    from starlette.concurrency import run_in_threadpool
     q = request.query_params.get("q", "")
     if not q and request.method == "POST":
         try:
@@ -165,7 +168,12 @@ async def lab_search(request: Request):
             q = str(body.get("q", ""))
         except Exception:
             pass
-    return format_lab_response(request, {"query": q[:120], "results": []}, 200)
+    return await run_in_threadpool(
+        format_lab_response,
+        request,
+        {"query": q[:120], "results": []},
+        200,
+    )
 
 
 @router.get("/api/items")

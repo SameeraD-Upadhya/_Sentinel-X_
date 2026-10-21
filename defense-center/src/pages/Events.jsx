@@ -11,6 +11,8 @@ import { SeverityChip } from "../components/common/SeverityChip";
 import { TableSkeleton } from "../components/common/Skeleton";
 import { ErrorState } from "../components/common/ErrorState";
 
+const EVENTS_EVENT_TYPES = ["event"];
+
 export function Events() {
   const { timeRange } = useTimeRange();
   const [severityFilter, setSeverityFilter] = useState("");
@@ -25,7 +27,7 @@ export function Events() {
 
   const { data, loading, error, reload } = useLive(
     () => api.getEvents(queryParams.toString()),
-    ["event"],
+    EVENTS_EVENT_TYPES,
     [timeRange, severityFilter, actionFilter, endpointFilter]
   );
 

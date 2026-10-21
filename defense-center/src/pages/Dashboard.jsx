@@ -20,12 +20,14 @@ import { TimeCell } from "../components/common/TimeCell";
 import { TableSkeleton, CardSkeleton } from "../components/common/Skeleton";
 import { ErrorState } from "../components/common/ErrorState";
 
+const DASHBOARD_EVENTS = ["event", "alert", "incident", "risk", "block", "response"];
+
 export function Dashboard() {
   const { timeRange } = useTimeRange();
 
   const { data, loading, error, reload } = useLive(
     () => api.getDashboard(timeRange),
-    ["event", "alert", "incident", "risk", "block", "response"],
+    DASHBOARD_EVENTS,
     [timeRange]
   );
 

@@ -11,6 +11,8 @@ import { TimeCell } from "../components/common/TimeCell";
 import { TableSkeleton } from "../components/common/Skeleton";
 import { ErrorState } from "../components/common/ErrorState";
 
+const INCIDENTS_EVENTS = ["incident", "risk", "alert"];
+
 export function Incidents() {
   const [statusFilter, setStatusFilter] = useState("");
   const [severityFilter, setSeverityFilter] = useState("");
@@ -21,7 +23,7 @@ export function Incidents() {
 
   const { data, loading, error, reload } = useLive(
     () => api.getIncidents(queryParams.toString()),
-    ["incident", "risk", "alert"],
+    INCIDENTS_EVENTS,
     [statusFilter, severityFilter]
   );
 

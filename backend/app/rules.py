@@ -209,6 +209,10 @@ def evaluate_rules(ctx: RuleContext) -> list[Finding]:
     """Run all pure rules against context, return all findings."""
     findings: list[Finding] = []
     for r in ALL_RULES:
+        if r == rule_det_multi:
+            for f in findings:
+                if f.category:
+                    ctx.incident_categories.add(f.category)
         f = r(ctx)
         if f:
             findings.append(f)

@@ -18,6 +18,7 @@ export class StreamClient {
     this.reconnectTimer = null;
     this.pollTimer = null;
     this.isManualClosed = false;
+    this.hasConnectedOnce = false;
   }
 
   on(eventType, callback) {
@@ -68,9 +69,14 @@ export class StreamClient {
 
       // Connection opened
       this.eventSource.onopen = () => {
+        const wasReconnect = this.hasConnectedOnce;
+        this.hasConnectedOnce = true;
         this.retryAttempts = 0;
         this.stopPolling();
         this.setStatus("Live");
+        if (wasReconnect) {
+          this.handleMessage("__reconnect__", JSON.stringify({ id: 0, generation: this.currentGeneration, data: {} }));
+        }
       };
 
       // Register named events per SPEC §12
@@ -124,7 +130,7 @@ export class StreamClient {
 
     try {
       const payload = JSON.parse(rawData);
-      const { id, generation, data } = payload;
+      const { boot_id, id, generation, data } = payload;
 
       // 1. Generation check per SPEC §10 & §12: drop messages from older generations
       if (generation !== undefined && generation < this.currentGeneration) {
@@ -137,12 +143,13 @@ export class StreamClient {
         this.seenIds.clear(); // Clear seen IDs for new generation
       }
 
-      // 2. Monotonic ID deduplication
+      // 2. Monotonic ID deduplication by (boot_id, id) per SPEC §12 & BUG-010
       if (id !== undefined) {
-        if (this.seenIds.has(id)) {
+        const key = boot_id ? `${boot_id}:${id}` : `${id}`;
+        if (this.seenIds.has(key)) {
           return; // Drop duplicate
         }
-        this.seenIds.add(id);
+        this.seenIds.add(key);
         if (this.seenIds.size > this.maxSeenCache) {
           // Drop oldest half
           const arr = Array.from(this.seenIds);

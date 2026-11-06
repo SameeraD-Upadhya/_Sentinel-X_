@@ -54,13 +54,13 @@ export function TerminalPage() {
       },
       getStatus: async () => {
         let connected = false;
-        let sourceIp = "127.0.0.1";
+        let sourceIp = "Unknown / Not resolved";
         let isBlocked = false;
         try {
           const h = await redlabApi.getHealth();
           connected = h.status === "ok";
           const w = await redlabApi.getWhoAmI();
-          sourceIp = w.source_ip || "127.0.0.1";
+          sourceIp = w.source_ip || "Unknown / Not resolved";
           isBlocked = Boolean(w.blocked);
         } catch {}
         return { connected, sourceIp, isBlocked, activeRunId: runnerRef.current?.currentRunId };

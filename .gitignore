@@ -55,24 +55,33 @@ logs/
 *.orig
 
 # Operating rules, agent instructions, workflows & prompt packs
-ponytail.md
-*ponytail*
-*PROMPT*
-*prompt*
-*prompts*
-*PROMPTS*
 .agents/
+START-HERE.md
+*PROMPT*.md
+*prompt*.md
+*PROMPTS*.md
+*Prompt*.md
+SENTINEL-X_Master_Prompt_Pack.md
+SENTINEL-X_MASTER_AND_PHASE_PROMPTS*.md
 .claude/
 .gemini/
 *antigravity_pack*
 *improvement_pack*
 *IMPROVEMENT_PACK*
-SENTINEL-X_MASTER_AND_PHASE_PROMPTS*
-SENTINEL-X_IMPROVEMENT_PACK_FULL*
-START-HERE.md
-*START-HERE*
-*START_HERE*
 docs/improve/
+
+# Distribution archives, scratch & temporary bundles
+*.zip
+*.tar.gz
+*.tgz
+*.rar
+*.7z
+sentinel_x_clean_source.zip
+scratch/
+*.tmp
+*.temp
+*.out
+*.pid
 
 # IDE, OS & Editor artifacts
 .DS_Store

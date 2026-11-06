@@ -7,7 +7,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
 
-from app.audit import log_audit_event
+from app.audit import log_audit_event, verify_audit_chain
 from app.auth import (
     hash_password,
     require_admin,
@@ -242,6 +242,9 @@ def update_user(
     if payload.role is not None:
         if payload.role not in ("admin", "analyst"):
             raise HTTPException(status_code=400, detail="invalid_role")
+        # Protect reserved administrator from demotion
+        if target_user.get("is_reserved") and payload.role != "admin":
+            raise HTTPException(status_code=403, detail="cannot_demote_reserved_admin")
         # Prevent demoting the last active admin per BUG-014
         if payload.role != "admin" and target_user.get("role") == "admin" and target_user.get("active", True):
             admin_count = db.users.count_documents({"role": "admin", "active": True})
@@ -250,6 +253,9 @@ def update_user(
         updates["role"] = payload.role
 
     if payload.active is not None:
+        # Protect reserved administrator from deactivation
+        if target_user.get("is_reserved") and payload.active is False:
+            raise HTTPException(status_code=403, detail="cannot_deactivate_reserved_admin")
         # Prevent deactivating the last active admin
         if not payload.active and target_user.get("role") == "admin":
             admin_count = db.users.count_documents({"role": "admin", "active": True})
@@ -278,7 +284,51 @@ def update_user(
     return db.users.find_one({"username": username}, {"_id": 0, "password_hash": 0})
 
 
+@router.delete("/users/{username}")
+def delete_user(
+    username: str,
+    request: Request,
+    user: dict = Depends(require_admin),
+    _csrf: None = Depends(verify_csrf),
+):
+    """Delete a user (Admin only). Protects reserved admin and last active admin."""
+    db = get_db()
+    source_ip = request.state.source_ip if hasattr(request.state, "source_ip") else request.client.host
+
+    target_user = db.users.find_one({"username": username})
+    if not target_user:
+        raise HTTPException(status_code=404, detail="user_not_found")
+
+    if target_user.get("is_reserved"):
+        raise HTTPException(status_code=403, detail="cannot_delete_reserved_admin")
+
+    if target_user.get("role") == "admin" and target_user.get("active", True):
+        admin_count = db.users.count_documents({"role": "admin", "active": True})
+        if admin_count <= 1:
+            raise HTTPException(status_code=400, detail="cannot_delete_last_active_admin")
+
+    db.users.delete_one({"username": username})
+    db.sessions.delete_many({"user_id": username})
+
+    log_audit_event(
+        actor=user["username"],
+        action="user_delete",
+        target=username,
+        outcome="success",
+        detail={"role": target_user.get("role")},
+        source_ip=source_ip,
+    )
+    return {"status": "deleted", "username": username}
+
+
 # --- Audit Logs Route per SPEC §11 and §13 ---
+
+@router.get("/audit/verify")
+def get_audit_verification(user: dict = Depends(require_analyst)):
+    """Verify cryptographic SHA-256 hash chain of all audit records."""
+    db = get_db()
+    return verify_audit_chain(db)
+
 
 @router.get("/audit")
 def list_audit_logs(

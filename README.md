@@ -14,9 +14,10 @@ Commercial SIEM and SOAR platforms are cloud-dependent, computationally heavy, a
 ### Core Objectives
 1. **Lightweight Local SOC Console:** Real-time telemetry monitoring, incident queue triage, and investigation without cloud overhead.
 2. **Transparent Pure-Function Detection Engine:** Explainable, testable detection rules for authentication bursts, reconnaissance path probing, injection markers, volumetric rate abuse, scanner user-agents, and API enumeration.
-3. **Deterministic Factor-Based Risk Scoring:** Transparent additive scoring engine correlating related alerts into unified incident campaigns.
-4. **Safe Application-Level Containment:** Non-destructive containment (HTTP 403 blocking and HTTP 429 rate-limiting on decoy surfaces) with strict human-in-the-loop audit logs.
-5. **Evidence-First Threat Analysis:** Grounded analysis citing stored event fingerprints, timeline milestones, and local intelligence mappings.
+3. **Deterministic Factor-Based Risk Scoring:** Transparent additive scoring engine correlating related alerts into unified incident campaigns with 30-minute half-life decay.
+4. **Safe Application-Level Containment:** Non-destructive containment (HTTP 403 blocking and HTTP 429 rate-limiting on decoy surfaces) with strict human-in-the-loop approval.
+5. **Evidence-First Threat Analysis:** Grounded analysis citing stored event fingerprints, timeline milestones, and local intelligence mappings without external LLM dependencies.
+6. **Cryptographic Audit Hash Chain:** Append-only SHA-256 canonical hash chaining linking prior records under concurrency locks with `/api/audit/verify` verification.
 
 ---
 
@@ -105,7 +106,22 @@ cd defense-center && npm install && npm run build && cd ..
 cd redlab && npm install && npm run build && cd ..
 ```
 
-### 2. Launching the Lab
+### 2. Initialize Reserved Administrator
+Bootstrap the persistent master SOC administrator `sentinel.admin` using a private secret (minimum 16 characters):
+
+**Windows (PowerShell):**
+```powershell
+$env:SENTINEL_BOOTSTRAP_ADMIN_PASSWORD="YourSecurePassword2026!"
+backend\venv\Scripts\python.exe backend\app\bootstrap_admin.py
+```
+
+**Linux / macOS (Bash):**
+```bash
+export SENTINEL_BOOTSTRAP_ADMIN_PASSWORD="YourSecurePassword2026!"
+backend/venv/bin/python backend/app/bootstrap_admin.py
+```
+
+### 3. Launching the Lab
 Run the platform startup script, which dynamically discovers your host's LAN IP and configures origins:
 
 **Windows (PowerShell):**
@@ -118,15 +134,17 @@ Run the platform startup script, which dynamically discovers your host's LAN IP 
 ./scripts/start.sh
 ```
 
-### 3. Verify Health
+### 4. Verify Health
 ```bash
 curl http://127.0.0.1:8000/api/health
-# Expected: {"api":"ok","mongo":"ok","time":"..."}
+# Expected: {"api":"ok","mongo":"ok","lab_enabled":true,"reset_in_progress":false,"time":"..."}
 ```
 
 Open your browser to:
-- **Defense Center:** [http://127.0.0.1:8000](http://127.0.0.1:8000)
+- **Defense Center:** [http://127.0.0.1:8000](http://127.0.0.1:8000) (Login: `sentinel.admin`)
 - **REDLAB Range:** [http://127.0.0.1:9000](http://127.0.0.1:9000)
+
+For a complete step-by-step verified demonstration guide, see [`docs/DEMO_WALKTHROUGH.md`](file:///d:/Projects/_Sentinel-X_/docs/DEMO_WALKTHROUGH.md).
 
 ---
 
@@ -184,12 +202,21 @@ The running Defense Center and REDLAB consoles captured during active simulation
 ### Deterministic SVG Attack Graph
 ![Attack Graph](docs/screenshots/attack_graph.png)
 
-### AI Security Analyst (Grounded Database Evidence)
-![AI Security Analyst](docs/screenshots/ai_analyst.png)
+### Evidence Analyst Workbench (Deterministic Grounded Evidence)
+![Evidence Analyst](docs/screenshots/ai_analyst.png)
 
 ---
 
-## 9. Honest System Limits
+## 9. Clean Source Packaging
+To create a clean, reproducible distribution ZIP strictly excluding `.git`, `backend/venv`, `node_modules`, `dist`, caches, and `.env` secrets:
+```bash
+python scripts/package_clean_source.py
+```
+This produces `sentinel_x_clean_source.zip` ready for evaluation.
+
+---
+
+## 10. Honest System Limits
 
 - **Application-Level Containment:** Containment operates strictly via HTTP 403 (block) and HTTP 429 (rate limit) status codes on the `/lab/*` application routes. It **never** modifies operating system firewalls, iptables, routing tables, or network interfaces.
 - **Decoy Scope:** Decoy endpoints return static inert JSON payloads. No system commands, database queries, or arbitrary files are executed.

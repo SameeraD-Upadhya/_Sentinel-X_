@@ -267,9 +267,21 @@ app.include_router(analyst_router)
 @app.get("/api/health")
 def health():
     mongo_ok = ping_mongo()
+    lab_enabled = True
+    reset_in_progress = False
+    if mongo_ok:
+        try:
+            db = get_db()
+            lab_doc = db.settings.find_one({"_id": "lab"}) or {}
+            lab_enabled = lab_doc.get("lab_enabled", True)
+            reset_in_progress = lab_doc.get("reset_in_progress", False)
+        except Exception:
+            pass
     return {
         "api": "ok",
         "mongo": "ok" if mongo_ok else "down",
+        "lab_enabled": lab_enabled,
+        "reset_in_progress": reset_in_progress,
         "time": now().isoformat(),
     }
 

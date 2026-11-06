@@ -1,13 +1,14 @@
 // Deterministic SVG Attack Graph per SPEC §16
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect } from "react";
 import { GitGraph, ZoomIn, ZoomOut, RotateCcw, RefreshCw, Info, ExternalLink } from "lucide-react";
+import { useLive } from "../hooks/useLive";
+import { api } from "../lib/api";
 import { Skeleton } from "../components/common/Skeleton";
 import { ErrorState } from "../components/common/ErrorState";
 
+const GRAPH_EVENTS = ["incident", "alert", "event", "response"];
+
 export default function AttackGraph() {
-  const [graphData, setGraphData] = useState({ nodes: [], edges: [] });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
   const [selectedNode, setSelectedNode] = useState(null);
 
   // SVG Pan & Zoom state
@@ -16,32 +17,30 @@ export default function AttackGraph() {
   const [isDragging, setIsDragging] = useState(false);
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
 
-  const fetchGraph = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetch("/api/graph");
-      if (!res.ok) throw new Error("Failed to load attack graph");
-      const data = await res.json();
-      setGraphData(data);
-    } catch (err) {
-      setError(err.message || "Failed to load attack graph");
-    } finally {
-      setLoading(false);
-    }
-  };
+  // Real-time live data subscription via useLive
+  const { data: liveData, loading, error, reload } = useLive(
+    () => api.getGraph(),
+    GRAPH_EVENTS,
+    []
+  );
 
+  const graphData = liveData || { nodes: [], edges: [], total_nodes: 0, total_edges: 0 };
+
+  // Keep selected node in sync when live data refreshes
   useEffect(() => {
-    fetchGraph();
-  }, []);
+    if (selectedNode && graphData.nodes) {
+      const updated = graphData.nodes.find((n) => n.id === selectedNode.id);
+      if (updated) setSelectedNode(updated);
+    }
+  }, [graphData.nodes]);
 
   // Compute node coordinates deterministically in 4 columns
-  // Column 0: Source IPs (x = 100)
-  // Column 1: Services / APIs (x = 350)
-  // Column 2: Incidents (x = 650)
-  // Column 3: Assets (x = 950)
+  // Column 0: Source IPs (x = 120)
+  // Column 1: Services / APIs (x = 360)
+  // Column 2: Incidents (x = 640)
+  // Column 3: Assets (x = 920)
   const COL_X = [120, 360, 640, 920];
-  const ROW_HEIGHT = 80;
+  const ROW_HEIGHT = 75;
 
   const nodesByCol = [[], [], [], []];
   (graphData.nodes || []).forEach((n) => {
@@ -54,13 +53,15 @@ export default function AttackGraph() {
     colNodes.forEach((node, rowIdx) => {
       nodePositions[node.id] = {
         x: COL_X[colIdx],
-        y: 100 + rowIdx * ROW_HEIGHT,
+        y: 80 + rowIdx * ROW_HEIGHT,
         node,
       };
     });
   });
 
   const handleMouseDown = (e) => {
+    // Only drag from background canvas
+    if (e.target.closest("button") || e.target.closest(".graph-node")) return;
     setIsDragging(true);
     setDragStart({ x: e.clientX - pan.x, y: e.clientY - pan.y });
   };
@@ -120,7 +121,7 @@ export default function AttackGraph() {
           </div>
 
           <button
-            onClick={fetchGraph}
+            onClick={reload}
             disabled={loading}
             className="flex items-center gap-1.5 px-3 py-1.5 bg-raised hover:bg-border border border-border text-xs text-text font-medium rounded transition-colors"
           >
@@ -147,12 +148,12 @@ export default function AttackGraph() {
             <div>4. Protected Assets</div>
           </div>
 
-          {loading ? (
+          {loading && !liveData ? (
             <div className="flex items-center justify-center h-full text-xs text-muted font-mono">
               Generating Attack Graph...
             </div>
-          ) : error ? (
-            <div className="p-6 text-center text-xs text-critical">{error}</div>
+          ) : error && !liveData ? (
+            <div className="p-6 text-center text-xs text-critical">{error.message || String(error)}</div>
           ) : graphData.nodes.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full text-xs text-muted">
               <Info className="w-6 h-6 mb-2 opacity-60" />
@@ -189,7 +190,17 @@ export default function AttackGraph() {
                 if (!src || !dst) return null;
 
                 const dx = dst.x - src.x;
-                const pathD = `M ${src.x} ${src.y} C ${src.x + dx / 2} ${src.y}, ${src.x + dx / 2} ${dst.y}, ${dst.x} ${dst.y}`;
+                const isSkipping = Math.abs(dx) > 300;
+                // If skipping column 1, arc curve vertically so it doesn't slice through column 1 nodes
+                const arcOffset = isSkipping ? (src.y <= dst.y ? 50 : -50) : 0;
+                const cX = src.x + dx / 2;
+                const cY1 = src.y + arcOffset;
+                const cY2 = dst.y + arcOffset;
+                const startX = src.x + 75;
+                const endX = dst.x - 75;
+                const pathD = `M ${startX} ${src.y} C ${cX} ${cY1}, ${cX} ${cY2}, ${endX} ${dst.y}`;
+                const labelX = (src.x + dst.x) / 2;
+                const labelY = (src.y + dst.y) / 2 + (isSkipping ? arcOffset * 0.75 : 0) - 4;
 
                 return (
                   <g key={edge.id} className="group">
@@ -198,12 +209,12 @@ export default function AttackGraph() {
                       fill="none"
                       stroke={edge.type === "triggered" ? "var(--critical)" : "var(--accent)"}
                       strokeWidth={edge.type === "triggered" ? 2.5 : 1.5}
-                      strokeOpacity={0.6}
+                      strokeOpacity={0.65}
                       className="group-hover:stroke-opacity-100 transition-all"
                     />
                     <text
-                      x={(src.x + dst.x) / 2}
-                      y={(src.y + dst.y) / 2 - 4}
+                      x={labelX}
+                      y={labelY}
                       fill="var(--muted)"
                       fontSize="9"
                       fontFamily="IBM Plex Mono"
@@ -226,21 +237,28 @@ export default function AttackGraph() {
                   strokeColor = "var(--critical)";
                   fillColor = "rgba(229, 72, 77, 0.15)";
                 } else if (node.type === "source") {
-                  strokeColor = "var(--accent)";
-                  fillColor = "rgba(63, 167, 181, 0.15)";
+                  strokeColor = "rgba(63, 167, 181, 0.5)";
+                  fillColor = "rgba(63, 167, 181, 0.12)";
+                } else if (node.type === "api") {
+                  strokeColor = "rgba(234, 179, 8, 0.5)";
+                  fillColor = "rgba(234, 179, 8, 0.12)";
                 } else if (node.type === "asset") {
                   strokeColor = "var(--text)";
+                  fillColor = "rgba(255, 255, 255, 0.05)";
                 }
 
                 return (
                   <g
                     key={nodeId}
                     transform={`translate(${pos.x}, ${pos.y})`}
+                    className="graph-node cursor-pointer group"
+                    onMouseDown={(e) => {
+                      e.stopPropagation();
+                    }}
                     onClick={(e) => {
                       e.stopPropagation();
                       setSelectedNode(node);
                     }}
-                    className="cursor-pointer group"
                   >
                     <rect
                       x={-75}
@@ -249,14 +267,15 @@ export default function AttackGraph() {
                       height={44}
                       rx={6}
                       fill={fillColor}
-                      stroke={isSelected ? "var(--accent)" : strokeColor}
+                      stroke={isSelected ? "#38bdf8" : strokeColor}
                       strokeWidth={isSelected ? 2.5 : 1.2}
+                      filter={isSelected ? "drop-shadow(0 0 6px rgba(56, 189, 248, 0.6))" : undefined}
                       className="transition-all group-hover:brightness-125"
                     />
                     <text
                       x={0}
                       y={-3}
-                      fill="var(--text)"
+                      fill={isSelected ? "#38bdf8" : "var(--text)"}
                       fontSize="11"
                       fontWeight="bold"
                       fontFamily="IBM Plex Sans"
@@ -299,12 +318,12 @@ export default function AttackGraph() {
               <div className="space-y-3 text-xs">
                 <div>
                   <div className="text-[10px] uppercase font-semibold text-muted">Node ID</div>
-                  <div className="font-mono text-accent font-bold">{selectedNode.id}</div>
+                  <div className="font-mono text-accent font-bold break-all">{selectedNode.id}</div>
                 </div>
 
                 <div>
                   <div className="text-[10px] uppercase font-semibold text-muted">Entity Type</div>
-                  <div className="font-mono text-text uppercase">{selectedNode.type}</div>
+                  <div className="font-mono text-text uppercase font-semibold">{selectedNode.type}</div>
                 </div>
 
                 <div>
@@ -314,14 +333,18 @@ export default function AttackGraph() {
 
                 <div>
                   <div className="text-[10px] uppercase font-semibold text-muted mb-1">
-                    Constituent Record IDs
+                    Constituent Record IDs / Samples
                   </div>
-                  <div className="flex flex-wrap gap-1 font-mono text-[10px]">
-                    {(selectedNode.record_ids || []).map((rid) => (
-                      <span key={rid} className="bg-raised border border-border px-1.5 py-0.5 rounded text-text">
-                        {rid}
-                      </span>
-                    ))}
+                  <div className="flex flex-wrap gap-1 font-mono text-[10px] max-h-36 overflow-y-auto">
+                    {(selectedNode.record_ids || []).length > 0 ? (
+                      selectedNode.record_ids.map((rid) => (
+                        <span key={rid} className="bg-raised border border-border px-1.5 py-0.5 rounded text-text break-all">
+                          {rid}
+                        </span>
+                      ))
+                    ) : (
+                      <span className="text-muted italic">None recorded</span>
+                    )}
                   </div>
                 </div>
 
@@ -330,7 +353,7 @@ export default function AttackGraph() {
                     <div className="text-[10px] uppercase font-semibold text-muted mb-1">
                       Entity Attributes
                     </div>
-                    <pre className="bg-raised p-2 rounded border border-border/60 font-mono text-[10px] text-muted overflow-x-auto">
+                    <pre className="bg-raised p-2 rounded border border-border/60 font-mono text-[10px] text-muted overflow-x-auto max-h-48">
                       {JSON.stringify(selectedNode.metadata, null, 2)}
                     </pre>
                   </div>

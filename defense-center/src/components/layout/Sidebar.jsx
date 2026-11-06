@@ -40,7 +40,7 @@ export function Sidebar({ isOpen = false, onClose }) {
         { label: "Attack Matrix", to: "/attack", icon: Shield },
         { label: "Threat Intel", to: "/threat-intel", icon: Database },
         { label: "Attack Graph", to: "/graph", icon: GitGraph },
-        { label: "AI Analyst", to: "/analyst", icon: Bot },
+        { label: "Evidence Analyst", to: "/analyst", icon: Bot },
       ],
     },
     {
@@ -136,7 +136,7 @@ export function Sidebar({ isOpen = false, onClose }) {
 
         {/* Environment Footer */}
         <div className="p-3 border-t border-border text-[10px] text-muted flex items-center justify-between bg-raised/40">
-          <span>Production v2.0</span>
+          <span>Local Lab</span>
           <span className="font-mono text-accent">Active</span>
         </div>
       </aside>

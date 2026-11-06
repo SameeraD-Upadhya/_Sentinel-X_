@@ -5,8 +5,11 @@ import { Flame, Terminal, History, Sliders, ExternalLink, Shield } from "lucide-
 import { StatusStrip } from "../StatusStrip";
 
 export function Shell() {
+  const protocol = typeof window !== "undefined" ? window.location.protocol : "http:";
   const dcHost = typeof window !== "undefined" ? window.location.hostname : "127.0.0.1";
-  const defenseCenterUrl = `http://${dcHost}:8000`;
+  const defenseCenterUrl = typeof window !== "undefined" && window.__DEFENSE_CENTER_URL__
+    ? window.__DEFENSE_CENTER_URL__
+    : `${protocol}//${dcHost}:8000`;
 
   const navItems = [
     { label: "Scenarios", to: "/", icon: Flame, end: true },

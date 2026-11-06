@@ -31,7 +31,7 @@ def get_attack_graph(incident_id: Optional[str] = None, user: dict = Depends(req
 
     # If no incidents filter, also pull from recent events
     if not incident_id:
-        recent_events = list(db.events.find({}, {"_id": 0}).sort("ts", -1).limit(500))
+        recent_events = list(db.events.find({}, {"_id": 0}).sort("last_seen", -1).limit(500))
         for ev in recent_events:
             if ev.get("source_ip"):
                 source_ips.add(ev["source_ip"])
@@ -62,21 +62,25 @@ def get_attack_graph(incident_id: Optional[str] = None, user: dict = Depends(req
 
     # 2. Service / API Nodes (Column 1: Services & APIs)
     services_seen = set()
+    service_endpoints = {}
     request_counts = {}  # (source_ip, target_service) -> count
 
     for ev in recent_events:
         ip = ev.get("source_ip")
-        path = ev.get("path", "")
+        path = ev.get("endpoint") or ev.get("path", "")
 
         # Group paths into service nodes
         if path.startswith("/lab/api"):
             svc = "API: /lab/api"
             svc_type = "api"
-        elif path.startswith("/lab/admin"):
+        elif path.startswith("/lab/admin") or path.startswith("/lab/console"):
             svc = "Admin: /lab/admin"
             svc_type = "service"
-        elif path.startswith("/lab/login"):
+        elif path.startswith("/lab/login") or path.startswith("/lab/wp-login"):
             svc = "Auth: /lab/login"
+            svc_type = "service"
+        elif path.startswith("/lab/search") or path.startswith("/lab/ping"):
+            svc = "Tools: /lab/tools"
             svc_type = "service"
         elif path.startswith("/lab"):
             svc = "Decoy: /lab"
@@ -87,6 +91,10 @@ def get_attack_graph(incident_id: Optional[str] = None, user: dict = Depends(req
 
         svc_node_id = f"service:{svc}"
         services_seen.add((svc_node_id, svc, svc_type))
+        if svc_node_id not in service_endpoints:
+            service_endpoints[svc_node_id] = set()
+        if path:
+            service_endpoints[svc_node_id].add(path)
 
         if ip:
             key = (f"source:{ip}", svc_node_id)
@@ -98,8 +106,11 @@ def get_attack_graph(incident_id: Optional[str] = None, user: dict = Depends(req
             "type": svc_type,
             "column": 1,
             "label": svc_label,
-            "record_ids": [],
-            "metadata": {"service": svc_label},
+            "record_ids": sorted(list(service_endpoints.get(svc_node_id, [])))[:10],
+            "metadata": {
+                "service": svc_label,
+                "endpoints_sampled": sorted(list(service_endpoints.get(svc_node_id, [])))[:10],
+            },
         }
 
     # Edges: source -> service (requested)

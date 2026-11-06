@@ -29,11 +29,11 @@ if (-not $mongoConn.TcpTestSucceeded) {
 
 # 1. Clear any dangling listeners on ports 8000 and 9000 (only this project's processes)
 foreach ($port in @(8000, 9000)) {
-    $existing = Get-NetTCPConnection -LocalPort $port -ErrorAction SilentlyContinue
+    $existing = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue
     if ($existing) {
         foreach ($p in $existing) {
             $pidToTest = $p.OwningProcess
-            if ($pidToTest -gt 0) {
+            if ($pidToTest -gt 0 -and (Get-Process -Id $pidToTest -ErrorAction SilentlyContinue)) {
                 $cimProc = Get-CimInstance Win32_Process -Filter "ProcessId = $pidToTest" -ErrorAction SilentlyContinue
                 $cmdLine = if ($cimProc -and $cimProc.CommandLine) { $cimProc.CommandLine } else { "" }
                 $procName = if ($cimProc) { $cimProc.Name } else { "PID $pidToTest" }

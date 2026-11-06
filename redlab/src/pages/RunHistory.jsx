@@ -141,7 +141,7 @@ export function RunHistory() {
                     )}
                   </td>
                   <td className="px-3.5 py-3 font-mono text-muted">
-                    {r.source_ip || r.parameters?.target || "127.0.0.1"}
+                    {r.source_ip || r.parameters?.target || "Unknown / Not resolved"}
                   </td>
                   <td className="px-3.5 py-3 text-muted text-[11px] font-mono">
                     {r.started_at ? new Date(r.started_at).toLocaleTimeString() : "—"}

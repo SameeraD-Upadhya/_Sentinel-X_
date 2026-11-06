@@ -18,7 +18,7 @@ export function StatusStrip() {
     try {
       const w = await redlabApi.getWhoAmI();
       setWhoami({
-        source_ip: w.source_ip || w.ip || "127.0.0.1",
+        source_ip: w.source_ip || w.ip || "Unknown / Not resolved",
         blocked: Boolean(w.blocked),
       });
     } catch {

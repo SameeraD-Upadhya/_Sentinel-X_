@@ -79,6 +79,14 @@ describe("Terminal Command Parser & Safety Validation", () => {
     await session.execute("status");
     expect(session.lines.some((l) => l.text.includes("127.0.0.1"))).toBe(true);
 
+    // Test status with unknown IP
+    const unknownSession = new TerminalSession({
+      getScenarios: vi.fn().mockResolvedValue([]),
+      getStatus: vi.fn().mockResolvedValue({ connected: true, sourceIp: "Unknown / Not resolved", isBlocked: false }),
+    });
+    await unknownSession.execute("status");
+    expect(unknownSession.lines.some((l) => l.text.includes("Unknown / Not resolved"))).toBe(true);
+
     // Test public target rejection in run command
     await session.execute("run auth-burst target=attacker.com");
     expect(session.lines.some((l) => l.text.includes("SAFETY VIOLATION"))).toBe(true);

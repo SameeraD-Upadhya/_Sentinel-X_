@@ -30,6 +30,8 @@ SCENARIOS: list[dict[str, Any]] = [
         "category": "authentication",
         "title": "Authentication Below Threshold (Control)",
         "purpose": "Negative control verifying detector does not fire on normal login retry count (3 < 5).",
+        "is_control": True,
+        "expected_signal": "No alert expected",
         "expected_rules": [],
         "target_paths": ["/lab/login"],
         "params": {
@@ -111,6 +113,8 @@ SCENARIOS: list[dict[str, Any]] = [
         "category": "reconnaissance",
         "title": "Reconnaissance Below Threshold (Control)",
         "purpose": "Negative control verifying incidental 404s (3 non-sensitive paths < 5) do not trigger DET-RECON.",
+        "is_control": True,
+        "expected_signal": "No alert expected",
         "expected_rules": [],
         "target_paths": ["/lab/old", "/lab/test", "/lab/console"],
         "params": {
@@ -250,6 +254,8 @@ SCENARIOS: list[dict[str, Any]] = [
         "category": "request rate",
         "title": "Request Rate Below Threshold (Control)",
         "purpose": "Negative control verifying normal request rates (15 requests < 40) do not trigger DET-RATE.",
+        "is_control": True,
+        "expected_signal": "No alert expected",
         "expected_rules": [],
         "target_paths": ["/lab/ping"],
         "params": {
@@ -340,6 +346,8 @@ SCENARIOS: list[dict[str, Any]] = [
         "category": "api abuse",
         "title": "API Below Threshold (Control)",
         "purpose": "Negative control verifying legitimate low-volume API usage (4 distinct IDs < 8).",
+        "is_control": True,
+        "expected_signal": "No alert expected",
         "expected_rules": [],
         "target_paths": ["/lab/api/items/{id}"],
         "params": {
@@ -430,6 +438,14 @@ SCENARIOS: list[dict[str, Any]] = [
         ],
     },
 ]
+
+
+# Normalize scenario metadata per SPEC §15 and Phase 4
+for s in SCENARIOS:
+    if "is_control" not in s:
+        s["is_control"] = ("below-threshold" in s["id"]) or ("control" in s["id"].lower()) or ("control" in s.get("title", "").lower())
+    if "expected_signal" not in s:
+        s["expected_signal"] = "No alert expected" if s["is_control"] else "Alert expected"
 
 
 def get_scenario(scenario_id: str) -> dict[str, Any] | None:

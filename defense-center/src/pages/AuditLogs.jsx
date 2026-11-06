@@ -1,6 +1,6 @@
 // Audit Logs Page per SPEC §11, §13, §14
 import React, { useState, useEffect } from "react";
-import { FileClock, Search, Filter, RefreshCw, ChevronLeft, ChevronRight, CheckCircle2, XCircle } from "lucide-react";
+import { FileClock, Search, Filter, RefreshCw, ChevronLeft, ChevronRight, CheckCircle2, XCircle, ShieldCheck } from "lucide-react";
 import { api } from "../lib/api";
 import { TimeCell } from "../components/common/TimeCell";
 import { IpCell } from "../components/common/IpCell";
@@ -14,6 +14,8 @@ export default function AuditLogs() {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [chainStatus, setChainStatus] = useState(null);
+  const [verifyingChain, setVerifyingChain] = useState(false);
 
   // Filters & Pagination
   const [actionFilter, setActionFilter] = useState("");
@@ -21,6 +23,18 @@ export default function AuditLogs() {
   const [targetFilter, setTargetFilter] = useState("");
   const [page, setPage] = useState(0);
   const pageSize = 25;
+
+  const handleVerifyChain = async () => {
+    setVerifyingChain(true);
+    try {
+      const res = await api.verifyAuditChain();
+      setChainStatus(res);
+    } catch (err) {
+      setChainStatus({ valid: false, error: err.message });
+    } finally {
+      setVerifyingChain(false);
+    }
+  };
 
   const fetchLogs = async () => {
     setLoading(true);
@@ -104,6 +118,18 @@ export default function AuditLogs() {
       render: (val) => <IpCell ip={val} />,
     },
     {
+      header: "Record Hash",
+      field: "record_hash",
+      render: (val) => {
+        if (!val) return <span className="text-muted text-xs">—</span>;
+        return (
+          <span className="font-mono text-[10px] text-muted bg-raised px-1.5 py-0.5 rounded border border-border" title={val}>
+            {val.slice(0, 8)}...{val.slice(-6)}
+          </span>
+        );
+      },
+    },
+    {
       header: "Details",
       field: "detail",
       render: (val) => {
@@ -130,14 +156,25 @@ export default function AuditLogs() {
             Immutable record of operator authentication, administration, containment decisions, and maintenance
           </p>
         </div>
-        <button
-          onClick={fetchLogs}
-          disabled={loading}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-raised hover:bg-border border border-border text-xs text-text font-medium rounded transition-colors self-start sm:self-auto"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-accent" : "text-muted"}`} />
-          Refresh
-        </button>
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          <button
+            onClick={handleVerifyChain}
+            disabled={verifyingChain}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-raised hover:bg-border border border-border text-xs text-text font-medium rounded transition-colors"
+            title="Cryptographically verify SHA-256 previous-record chain"
+          >
+            <ShieldCheck className={`w-3.5 h-3.5 ${chainStatus?.valid ? "text-success" : chainStatus?.valid === false ? "text-critical" : "text-accent"}`} />
+            <span>{verifyingChain ? "Verifying..." : chainStatus ? (chainStatus.valid ? `Chain Valid (${chainStatus.count})` : "Chain Broken") : "Verify Hash Chain"}</span>
+          </button>
+          <button
+            onClick={fetchLogs}
+            disabled={loading}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-raised hover:bg-border border border-border text-xs text-text font-medium rounded transition-colors"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-accent" : "text-muted"}`} />
+            Refresh
+          </button>
+        </div>
       </div>
 
       {/* Filter Bar */}

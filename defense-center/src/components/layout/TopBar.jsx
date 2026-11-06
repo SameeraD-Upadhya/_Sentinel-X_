@@ -12,6 +12,7 @@ export function TopBar({ onToggleSidebar }) {
   const { timeRange, setTimeRange } = useTimeRange();
   const { theme, toggleTheme } = useTheme();
   const [streamState, setStreamState] = useState({ status: "Offline", lastMessageTime: null });
+  const [apiStatus, setApiStatus] = useState("checking");
   const [mongoStatus, setMongoStatus] = useState("checking");
 
   useEffect(() => {
@@ -20,16 +21,20 @@ export function TopBar({ onToggleSidebar }) {
       setStreamState(state);
     });
 
-    // Check health once on mount
-    api.getHealth()
-      .then((res) => setMongoStatus(res.mongo === "ok" ? "ok" : "down"))
-      .catch(() => setMongoStatus("down"));
-
-    const interval = setInterval(() => {
+    const checkHealth = () => {
       api.getHealth()
-        .then((res) => setMongoStatus(res.mongo === "ok" ? "ok" : "down"))
-        .catch(() => setMongoStatus("down"));
-    }, 30000);
+        .then((res) => {
+          setApiStatus(res.api === "ok" ? "ok" : "down");
+          setMongoStatus(res.mongo === "ok" ? "ok" : "down");
+        })
+        .catch(() => {
+          setApiStatus("down");
+          setMongoStatus("down");
+        });
+    };
+
+    checkHealth();
+    const interval = setInterval(checkHealth, 30000);
 
     return () => {
       unsub();
@@ -107,8 +112,10 @@ export function TopBar({ onToggleSidebar }) {
             className="hidden md:flex items-center gap-1.5 px-2 py-0.5 rounded bg-raised border border-border text-muted"
             title="FastAPI Defense Center Service"
           >
-            <Activity className="w-3 h-3 text-success" />
-            <span className="font-mono text-[11px]">API: OK</span>
+            <Activity className={`w-3 h-3 ${apiStatus === "ok" ? "text-success" : apiStatus === "checking" ? "text-warning" : "text-danger"}`} />
+            <span className="font-mono text-[11px]">
+              API: {apiStatus === "ok" ? "OK" : apiStatus === "checking" ? "..." : "DOWN"}
+            </span>
           </div>
 
           {/* Mongo Health (hidden on small screens) */}
@@ -116,9 +123,9 @@ export function TopBar({ onToggleSidebar }) {
             className="hidden sm:flex items-center gap-1.5 px-2 py-0.5 rounded bg-raised border border-border text-muted"
             title="Local MongoDB Telemetry Datastore"
           >
-            <Database className="w-3 h-3 text-success" />
+            <Database className={`w-3 h-3 ${mongoStatus === "ok" ? "text-success" : mongoStatus === "checking" ? "text-warning" : "text-danger"}`} />
             <span className="font-mono text-[11px]">
-              DB: {mongoStatus === "ok" ? "OK" : "DOWN"}
+              DB: {mongoStatus === "ok" ? "OK" : mongoStatus === "checking" ? "..." : "DOWN"}
             </span>
           </div>
 

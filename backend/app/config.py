@@ -54,6 +54,9 @@ class Settings(BaseSettings):
     LEGAL_CONTACT_EMAIL: str = ""
     LEGAL_GOVERNING_LAW: str = ""
 
+    SENTINEL_BOOTSTRAP_ADMIN_USERNAME: str = "sentinel.admin"
+    SENTINEL_BOOTSTRAP_ADMIN_PASSWORD: str = ""
+
     model_config = {"env_file": ".env", "extra": "ignore"}
 
 

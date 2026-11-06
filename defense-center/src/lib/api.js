@@ -137,6 +137,7 @@ export const api = {
 
   // Records: Audit, Rules, Settings, Legal
   getAuditLogs: (params = "") => fetchApi(`/api/audit${params ? "?" + params : ""}`),
+  verifyAuditChain: () => fetchApi("/api/audit/verify"),
   getRules: () => fetchApi("/api/rules"),
   getSettings: () => fetchApi("/api/settings"),
   getLegalDoc: (name) => fetchApi(`/api/legal/${name}`),

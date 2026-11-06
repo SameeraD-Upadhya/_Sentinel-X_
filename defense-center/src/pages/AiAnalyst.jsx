@@ -80,10 +80,10 @@ export default function AiAnalyst() {
         <div>
           <h1 className="text-xl font-bold tracking-tight text-text flex items-center gap-2">
             <Bot className="w-5 h-5 text-accent" />
-            AI Analyst Investigation Assistant
+            Evidence Analyst Workbench
           </h1>
           <p className="text-xs text-muted mt-1">
-            Deterministic, citation-backed investigative synthesis and containment recommendations (Works completely offline, zero LLM hallucination)
+            Deterministic, citation-backed investigative correlation and evidence synthesis. (External LLM reasoning is unconfigured; running in fully deterministic local evidence mode.)
           </p>
         </div>
 

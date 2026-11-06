@@ -2,8 +2,19 @@
 // Note: credentials:"omit", mode:"cors", cache:"no-store" per SPEC §15
 
 function getBaseUrl() {
-  const host = typeof window !== "undefined" ? window.location.hostname : "127.0.0.1";
-  return `http://${host}:8000`;
+  if (typeof window !== "undefined") {
+    if (window.__SENTINEL_API_BASE__) {
+      return window.__SENTINEL_API_BASE__;
+    }
+    const protocol = window.location.protocol || "http:";
+    const host = window.location.hostname || "127.0.0.1";
+    const port = window.location.port;
+    if (port === "8000" || (!port && (protocol === "http:" || protocol === "https:"))) {
+      return `${protocol}//${window.location.host}`;
+    }
+    return `${protocol}//${host}:8000`;
+  }
+  return "http://127.0.0.1:8000";
 }
 
 export async function redlabFetch(endpoint, options = {}) {

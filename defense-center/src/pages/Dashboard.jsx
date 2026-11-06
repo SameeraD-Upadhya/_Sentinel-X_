@@ -71,7 +71,7 @@ export function Dashboard() {
   const liveFeed = data?.live_feed || [];
 
   const hasVolume = volume.some((v) => (v.total || v.low + v.medium + v.high + v.critical) > 0);
-  const hasRiskTrend = riskTrend.some((r) => r.max_risk > 0 || r.avg_risk > 0 || r.count > 0);
+  const hasRiskTrend = riskTrend.some((r) => r.max_risk > 0 || r.avg_risk > 0 || (r.incidents || 0) > 0 || (r.count || 0) > 0);
 
   return (
     <div className="space-y-6">

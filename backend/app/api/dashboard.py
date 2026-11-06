@@ -121,8 +121,10 @@ def get_dashboard_data(
     volume = []
     for i in range(bucket_count):
         b_start = start_time + timedelta(seconds=i * bucket_seconds)
+        time_str = b_start.strftime(time_format)
         volume.append({
-            "time": b_start.strftime(time_format),
+            "time": time_str,
+            "bucket": time_str,
             "low": 0,
             "medium": 0,
             "high": 0,
@@ -158,9 +160,13 @@ def get_dashboard_data(
     for i in range(bucket_count):
         b_start = start_time + timedelta(seconds=i * bucket_seconds)
         b_end = b_start + timedelta(seconds=bucket_seconds)
+        is_last_bucket = (i == bucket_count - 1)
         b_incidents = [
             inc for inc in incidents_in_range
-            if inc.get("last_seen") and inc["last_seen"] <= b_end
+            if inc.get("last_seen") and (
+                (b_start <= inc["last_seen"] <= b_end) if is_last_bucket
+                else (b_start <= inc["last_seen"] < b_end)
+            )
         ]
         if b_incidents:
             max_r = max(inc.get("risk_score", 0) for inc in b_incidents)
@@ -169,8 +175,10 @@ def get_dashboard_data(
             max_r = 0
             avg_r = 0.0
 
+        time_str = b_start.strftime(time_format)
         risk_trend.append({
-            "time": b_start.strftime(time_format),
+            "time": time_str,
+            "bucket": time_str,
             "max_risk": max_r,
             "avg_risk": avg_r,
             "incidents": len(b_incidents),
